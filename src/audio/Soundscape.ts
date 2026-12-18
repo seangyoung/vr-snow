@@ -1,19 +1,26 @@
 import { ambienceProfiles, clipGroups, type AmbientEvent, type ClipGroup, type SoundPoint } from "./ambience";
-export type SoundChannel = "ambience" | "effects";
-export type SoundSettings = { muted: boolean; ambience: number; effects: number };
+import { DialogueSpeech } from "./DialogueSpeech";
+import type { GameState } from "../simulation/gameState";
+export const soundChannels = { dialogue: "Dialogue", ambience: "Ambience", effects: "Effects" };
+export type SoundChannel = keyof typeof soundChannels;
+export type SoundSettings = { muted: boolean } & Record<SoundChannel, number>;
 export type SoundEffect = "select" | "paper" | "evidence" | "step" | "water";
 type Point = { x: number; y: number; z: number };
 export interface SoundControls {
   getSettings(): SoundSettings;
   setLevel(channel: SoundChannel, value: number): void;
   toggleMuted(): void;
+  readonly speechSupported: boolean;
+  toggleDialogue(): void;
+  showDialogue(game?: GameState): void;
 }
 const storageKey="vr-snow-sound-v1";
-export const defaultSoundSettings: SoundSettings={muted:false,ambience:.2,effects:.35};
+export const defaultSoundSettings: SoundSettings={muted:false,ambience:.2,effects:.35,dialogue:.8};
 export function sanitizeSoundSettings(value: unknown): SoundSettings {
   const raw=(value && typeof value==="object"?value:{}) as Partial<SoundSettings>;
   const level=(n: unknown,fallback: number)=>typeof n==="number"&&Number.isFinite(n)?Math.max(0,Math.min(1,n)):fallback;
-  return {muted:typeof raw.muted==="boolean"?raw.muted:false,ambience:level(raw.ambience,.2),effects:level(raw.effects,.35)};
+  return {muted:typeof raw.muted==="boolean"?raw.muted:false,ambience:level(raw.ambience,.2),effects:level(raw.effects,.35),
+    dialogue:level(raw.dialogue,defaultSoundSettings.dialogue)};
 }
 /** Measures travelled distance, excluding teleports and pause/resume jumps. */
 export class FootstepTracker {
@@ -69,16 +76,27 @@ export class Soundscape implements SoundControls {
   private hiddenSources=new Set<"document"|"xr">();
   private disposed=false;
   private failed=false;
-  constructor(private readonly createContext=()=>new AudioContext(), private readonly loadClip:ClipLoader=fetchClip, private readonly random:()=>number=Math.random) {
+  private lastDialogueLevel=defaultSoundSettings.dialogue;
+  constructor(private readonly createContext=()=>new AudioContext(), private readonly loadClip:ClipLoader=fetchClip, private readonly random:()=>number=Math.random,
+    private readonly speech=new DialogueSpeech()) {
     try {this.settings=sanitizeSoundSettings(JSON.parse(localStorage.getItem(storageKey)??"null"));}
     catch {this.settings={...defaultSoundSettings};}
   }
   getSettings(): SoundSettings {return {...this.settings};}
+  get speechSupported(): boolean {return this.speech.supported;}
+  showDialogue(game?: GameState): void {
+    this.speech.show(game, this.hidden || this.settings.muted || this.disposed ? 0 : this.settings.dialogue);
+  }
+  toggleDialogue(): void {
+    if(this.settings.dialogue>0)this.lastDialogueLevel=this.settings.dialogue;
+    this.setLevel("dialogue",this.settings.dialogue>0?0:this.lastDialogueLevel);
+  }
   toggleMuted(): void {this.settings.muted=!this.settings.muted;this.save();}
   setLevel(channel: SoundChannel,value: number): void {
-    this.settings=sanitizeSoundSettings({...this.settings,[channel]:value});this.save();
+    this.settings=sanitizeSoundSettings({...this.settings,[channel]:Math.round(value*100)/100});this.save();
   }
   private save(): void {
+    if(this.settings.muted || !this.settings.dialogue)this.speech.stop();
     try {localStorage.setItem(storageKey,JSON.stringify(this.settings));}catch {/* Private browsing can deny storage. */}
     this.deferEvent();this.applyLevels();
   }
@@ -316,11 +334,12 @@ export class Soundscape implements SoundControls {
   setHidden(hidden: boolean,source: "document"|"xr"="document"): void {
     if(hidden)this.hiddenSources.add(source);else this.hiddenSources.delete(source);
     this.hidden=this.hiddenSources.size>0;this.steps.reset();this.deferEvent();this.applyLevels();
-    if(this.hidden)this.stopWater();
+    if(this.hidden){this.stopWater();this.speech.stop();}
     if(this.hidden)void this.context?.suspend().then(()=>{if(!this.hidden)void this.unlock();}).catch(()=>{});
     else if(this.context)void this.unlock();
   }
   dispose(): void {
+    this.speech.stop();
     this.stopWater();
     this.disposed=true;this.loadAbort.abort();this.recordings.clear();this.walkingClips.clear();
     for(const node of this.allSources) {try{node.source.stop();}catch{}node.source.disconnect();node.filter.disconnect();node.panner.disconnect();node.gain.disconnect();}

@@ -1833,6 +1833,7 @@ button:focus-visible, [role="dialog"]:focus-visible {
   width: min(760px, calc(100vw - 36px)); max-height: 34vh;
   background: rgba(17, 22, 22, .98); overflow-y: auto;
 }
+.dialogue-audio { margin-left: auto; flex-shrink: 0; }
 .conversation-panel .dialogue-header { padding: 8px 14px 0; }
 .conversation-beat { margin: 6px 18px 12px; font-size: 18px; line-height: 1.45; }
 .conversation-choices { display: flex; gap: 8px; padding: 0 14px 14px; }

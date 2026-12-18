@@ -8,7 +8,7 @@ import * as THREE from "three";
 
 // Compile into the ignored dependency cache; no additional test dependency.
 const output = resolve("node_modules/.cache/walkable-tests");
-for (const name of ["walkable/InteractionFeedback", "walkable/PropTargeting", "render/PanelDepthLayers", "render/DayTransition", "walkable/StreetBoundary", "walkable/ControllerVisuals", "walkable/ObjectInspection", "walkable/InteractionIdleHint", "simulation/streetPopulation", "walkable/WorkhousePump", "simulation/campaign", "simulation/campaignConversations", "simulation/fieldwork", "simulation/waterSamples", "walkable/AdditionalHousehold", "walkable/PumpSurveyStop", "walkable/BoardRoom", "simulation/conversations", "walkable/CharacterIdle", "walkable/InspectableProps", "walkable/PumpAction", "ui/createUi", "ui/DesktopKeyboard", "ui/OutsidePanelDismiss", "render/BroadStreetScene", "walkable/WalkableArea", "walkable/SnowOffice", "walkable/SnowCharacter", "walkable/SceneCharacters", "walkable/StreetNewspaper", "audio/Soundscape", "audio/ambience", "walkable/FurnishedRoom", "walkable/BakedRoomLighting", "walkable/RegistrarRoom", "walkable/HouseholdRoom", "walkable/WorkhouseCourtyard", "walkable/ManufactoryRoom", "walkable/BreweryRoom", "walkable/DesktopMovement", "walkable/locomotion", "walkable/VrInput", "walkable/PumpCourtyard", "walkable/WorldTravelTargets", "walkable/TravelRoutes", "simulation/gameState", "simulation/content", "simulation/types"]) {
+for (const name of ["walkable/InteractionFeedback", "walkable/PropTargeting", "render/PanelDepthLayers", "render/DayTransition", "walkable/StreetBoundary", "walkable/ControllerVisuals", "walkable/ObjectInspection", "walkable/InteractionIdleHint", "simulation/streetPopulation", "walkable/WorkhousePump", "simulation/campaign", "simulation/campaignConversations", "simulation/fieldwork", "simulation/waterSamples", "walkable/AdditionalHousehold", "walkable/PumpSurveyStop", "walkable/BoardRoom", "simulation/conversations", "walkable/CharacterIdle", "walkable/InspectableProps", "walkable/PumpAction", "ui/createUi", "ui/DesktopKeyboard", "ui/OutsidePanelDismiss", "render/BroadStreetScene", "walkable/WalkableArea", "walkable/SnowOffice", "walkable/SnowCharacter", "walkable/SceneCharacters", "walkable/StreetNewspaper", "audio/Soundscape", "audio/DialogueSpeech", "audio/ambience", "walkable/FurnishedRoom", "walkable/BakedRoomLighting", "walkable/RegistrarRoom", "walkable/HouseholdRoom", "walkable/WorkhouseCourtyard", "walkable/ManufactoryRoom", "walkable/BreweryRoom", "walkable/DesktopMovement", "walkable/locomotion", "walkable/VrInput", "walkable/PumpCourtyard", "walkable/WorldTravelTargets", "walkable/TravelRoutes", "simulation/gameState", "simulation/content", "simulation/types"]) {
   const source = await readFile(`src/${name}.ts`, "utf8");
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText
     .replace(/from (["'])(\.\.?\/[^"'.]+)\1/g, 'from "$2.js"');
@@ -1251,9 +1251,9 @@ function fakeAudioContext() {
 }
 
 test('sound preferences reject invalid stored values and clamp both volume channels',()=>{
-  assert.deepEqual(sanitizeSoundSettings(null),{muted:false,ambience:.2,effects:.35});
-  assert.deepEqual(sanitizeSoundSettings({muted:'yes',ambience:-2,effects:8}),{muted:false,ambience:0,effects:1});
-  assert.deepEqual(sanitizeSoundSettings({muted:true,ambience:NaN,effects:Infinity}),{muted:true,ambience:.2,effects:.35});
+  assert.deepEqual(sanitizeSoundSettings(null),{muted:false,ambience:.2,effects:.35,dialogue:.8});
+  assert.deepEqual(sanitizeSoundSettings({muted:'yes',ambience:-2,effects:8}),{muted:false,ambience:0,effects:1,dialogue:.8});
+  assert.deepEqual(sanitizeSoundSettings({muted:true,ambience:NaN,effects:Infinity}),{muted:true,ambience:.2,effects:.35,dialogue:.8});
 });
 
 test('footsteps follow distance but never fire on teleport, turning or panel close',()=>{
@@ -3819,4 +3819,130 @@ test('map-table distances use rounded yards on both journeys while metric saves 
   assert.ok(game.getFieldworkView().guided.results.every(r=>r.time.includes('yards')));
   assert.ok(game.advancePumpComparison(journey.id==='marlborough'?'next':'finish'));
  }
+});
+
+const {DialogueSpeech}=await load("audio/DialogueSpeech");
+function speechFixture() {
+  const requests=[],cancellations=[];
+  const names=['Grandpa (English (United Kingdom))','Daniel','Serena','George'];
+  const voices=names.map(name=>({name,localService:true,lang:'en-GB'}));
+  const speech=new DialogueSpeech({
+    getVoices:()=>voices,
+    speak:u=>requests.push(u),
+    cancel:()=>cancellations.push(requests.at(-1)),
+  },text=>({text}));
+  const sound=new Soundscape(undefined,undefined,undefined,speech);
+  return {requests,cancellations,sound};
+}
+
+test('speech follows only the active line, rejects stale callbacks and never advances the conversation',()=>{
+  const {requests,cancellations,sound}=speechFixture(), game=new GameState();
+  game.dismissDayIntroduction();game.inspectHotspot('john-snow');
+  sound.showDialogue(game);sound.showDialogue(game);
+  assert.equal(requests.length,1);assert.equal(requests[0].voice.name,'Daniel');
+  assert.match(requests[0].text,/71 cholera deaths/);
+  game.chooseConversation('opening','begin');sound.showDialogue(game);
+  assert.deepEqual(cancellations,[requests[0]]);
+  requests[0].onend();assert.equal(requests.length,2);
+  const turn=game.getConversationView();
+  requests[1].onend();requests[2].onend();sound.showDialogue(game);
+  assert.equal(requests.slice(1).map(r=>r.text).join(' '),turn.text);
+  assert.equal(requests.length,3);assert.deepEqual(game.getConversationView(),turn);
+  game.chooseConversation('records','people');sound.showDialogue(game);
+  game.closeDialogue();sound.showDialogue(game);requests.at(-1).onend();
+  assert.equal(requests.length,4);assert.equal(cancellations.length,2);
+});
+
+test('speech respects both visibility sources, global mute and saved dialogue level independently of effects',()=>{
+  const {requests,cancellations,sound}=speechFixture(),game=fieldGame();
+  game.inspectHotspot('seamstress');sound.setLevel('dialogue',.4);sound.showDialogue(game);
+  assert.equal(requests[0].voice.name,'Serena');assert.equal(requests[0].volume,.4);
+  sound.toggleDialogue();sound.showDialogue(game);assert.equal(cancellations.length,1);
+  assert.equal(sound.getSettings().effects,.35);assert.equal(requests.length,1);
+  sound.toggleDialogue();sound.showDialogue(game);assert.equal(requests[1].volume,.4);
+  sound.setHidden(true,'xr');sound.setHidden(true);sound.setHidden(false);sound.showDialogue(game);
+  assert.equal(requests.length,2);assert.equal(cancellations.length,2);
+  sound.setHidden(false,'xr');sound.showDialogue(game);sound.toggleMuted();sound.showDialogue(game);
+  assert.equal(requests.length,3);assert.equal(cancellations.length,3);
+  sound.toggleMuted();sound.showDialogue(game);sound.dispose();requests.at(-1).onend();
+  assert.equal(requests.length,4);assert.equal(cancellations.length,4);
+});
+
+test('Snow reads map instructions and spoken time once during continuous marker movement',()=>{
+  const {requests,sound}=speechFixture(),game=gameAtDay(3,true);
+  game.resumePumpComparison();sound.showDialogue(game);
+  const guide=game.getFieldworkView().guided;
+  game.advancePumpComparison('trace',guide.key);sound.showDialogue(game);
+  assert.match(requests[1].text,/yards.*minutes?/);
+  for(const fraction of [.3,.32,.48,.5]){game.movePumpMarker(fraction);sound.showDialogue(game);}
+  assert.equal(requests.length,2);
+});
+
+test('VR panel reads the actual Board speaker and response, with independent speech control',()=>{
+  const {requests,sound,cancellations}=speechFixture(),game=reviewGame();
+  game.selectHypothesis('miasma');game.attendBoardMeeting();game.beginHearing();
+  const scene=Object.create(BroadStreetScene.prototype);
+  Object.assign(scene,{gameState:game,sound,vrPanelMode:'home',vrPanelVisible:true,vrPanelDrawCommands:[],
+    placeVrPanelInFront(){},clearVrPanel(){},addVrPanelSurface(){},addVrPanelHitboxMesh(){},
+    showVrPanel(){},refreshHotspots(){},markVrPanelDirty(){}});
+  scene.rebuildVrPanel();scene.rebuildVrPanel();
+  assert.equal(requests.length,1);assert.match(requests[0].text,/smell foul/);
+  assert.ok(scene.vrPanelDrawCommands.some(c=>c.icon==='voice'));
+  scene.handleVrButton({type:'toggle-dialogue'});scene.rebuildVrPanel();
+  assert.equal(cancellations.length,1);assert.ok(scene.vrPanelDrawCommands.some(c=>c.icon==='quiet'));
+  scene.handleVrButton({type:'toggle-dialogue'});scene.rebuildVrPanel();
+  while(game.getConversationView().beatId!=='snow-response'){
+    const turn=game.getConversationView();game.chooseConversation(turn.beatId,turn.choices[0].id);scene.rebuildVrPanel();
+  }
+  assert.equal(requests.at(-1).text,'I cannot agree.');
+  assert.equal(requests.at(-1).voice.name,'Daniel');
+  scene.vrPanelMode='sound';scene.rebuildVrPanel();
+  assert.equal(cancellations.at(-1),requests.at(-1));
+});
+
+test('an unavailable or failing speech engine never blocks a turn',()=>{
+  const game=fieldGame();game.inspectHotspot('whitehead');
+  const speech=new DialogueSpeech({getVoices(){throw Error('no voices');},speak(){throw Error('offline');}},text=>({text}));
+  const original=game.getConversationView();
+  speech.show(game,.8);speech.stop();new DialogueSpeech().show(game,.8);
+  assert.deepEqual(game.getConversationView(),original);
+});
+
+function castWith(voices){
+  const cast=new Map();
+  let actorId;
+  const speech=new DialogueSpeech({getVoices:()=>voices,speak:u=>cast.set(actorId,u),cancel(){}},text=>({text}));
+  for(actorId of new Set(conversations.flatMap(c=>c.beats.map(b=>b.actorId??c.actorId)))) {
+    speech.show({getConversationView:()=>({actorId,beatId:'line',id:'test',text:'Good morning.'})},.8);
+  }
+  return cast;
+}
+
+test('UK voice casting separates the Board, keeps Snow consistent, and uses British female voices for all four women',()=>{
+  const voices=['Daniel','Eddy','Flo','Reed','Rocko','Sandy','Shelley','Grandma','Grandpa','Bubbles']
+    .map(name=>({name:name+' (English (United Kingdom))',localService:true,lang:'en-GB'}));
+  voices.push({name:'Samantha',lang:'en-US',default:true,localService:true});
+  const cast=castWith(voices), reversed=castWith([...voices].reverse());
+  const women=['survivor','factory-worker','seamstress','laundress'];
+  for(const [actor,u] of cast) {
+    assert.equal(u.lang,'en-GB');
+    assert.match(u.voice.name,women.includes(actor)?/^(Flo|Sandy|Shelley) /:/^(Daniel|Eddy|Reed|Rocko) /,actor);
+    assert.equal(u.voice.name,reversed.get(actor).voice.name);
+  }
+  const distinct=actors=>new Set(actors.map(actor=>cast.get(actor).voice.name)).size;
+  assert.equal(distinct(women),3);
+  assert.equal(distinct(['john-snow','board-chair','board-guardian','board-tradesman']),4);
+  assert.equal(distinct(['john-snow','whitehead']),2);
+});
+
+test('sparse voice lists preserve distinct deliveries and prefer a known match over an unrelated British voice',()=>{
+  const single=castWith([{name:'English',lang:'en-GB',localService:true}]);
+  const people=[...single].filter(([id])=>!id.includes('pump'));
+  assert.equal(new Set(people.map(([,u])=>u.rate+'-'+u.pitch)).size,people.length);
+  const cast=castWith([{name:'Daniel',lang:'en-GB',localService:true},{name:'Samantha',lang:'en-US',localService:true}]);
+  assert.equal(cast.get('survivor').voice.name,'Samantha');
+  assert.equal(cast.get('john-snow').voice.name,'Daniel');
+  const chrome=castWith(['Male','Female'].map(g=>({name:'Google UK English '+g,lang:'en-GB',localService:false})));
+  assert.equal(chrome.get('laundress').voice.name,'Google UK English Female');
+  assert.equal(chrome.get('steward').voice.name,'Google UK English Male');
 });

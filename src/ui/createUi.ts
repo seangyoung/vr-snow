@@ -1,7 +1,7 @@
 import { interactionFeedback } from "../walkable/InteractionFeedback";
 import { inquiryOpening } from '../simulation/campaign';
 import { surveyRoutes } from "../simulation/fieldwork";
-import type { SoundControls } from "../audio/Soundscape";
+import { soundChannels, type SoundChannel, type SoundControls } from "../audio/Soundscape";
 import { DesktopKeyboard } from "./DesktopKeyboard";
 import { OutsidePanelDismiss } from "./OutsidePanelDismiss";
 import { createIcons, icons } from "lucide";
@@ -252,10 +252,11 @@ export function createUi(root: HTMLDivElement, gameState: GameState): PrototypeU
       return;
     }
     if(action==="sound") {overlayMode=overlayMode==="sound"?"none":"sound";render();return;}
-    if(soundControls && ["toggle-sound","ambience-down","ambience-up","effects-down","effects-up"].includes(action)) {
+    if(action==="toggle-dialogue"){soundControls?.toggleDialogue();render();return;}
+    if(soundControls && (action==="toggle-sound" || /^(dialogue|ambience|effects)-(down|up)$/.test(action))) {
       if(action==="toggle-sound")soundControls.toggleMuted();
       else {
-        const channel=action.startsWith("ambience")?"ambience":"effects";
+        const channel=action.split("-")[0] as SoundChannel;
         soundControls.setLevel(channel,soundControls.getSettings()[channel]+(action.endsWith("up")?.1:-.1));
       }
       render();return;
@@ -418,6 +419,10 @@ export function createUi(root: HTMLDivElement, gameState: GameState): PrototypeU
     document.body.dataset.audioReading = document.body.dataset.overlayOpen === "true" && overlayMode !== "sound" ? "true" : "false";
     document.body.dataset.conversationOpen = !gameState.startupOpen && !gameState.dayIntroOpen && !isTransitioning
       && overlayMode==='none' && !!gameState.getConversationView() ? 'true' : 'false';
+    if(document.body.dataset.xrPresenting!=="true") {
+      const visible = activeDialogue && !gameState.startupOpen && !gameState.dayIntroOpen && !isTransitioning && overlayMode==="none";
+      soundControls?.showDialogue(visible ? gameState : undefined);
+    }
     document.body.dataset.stage = stage;
     if(document.pointerLockElement && document.body.dataset.overlayOpen==='true' && document.body.dataset.conversationOpen!=='true')document.exitPointerLock();
 
@@ -457,7 +462,7 @@ export function createUi(root: HTMLDivElement, gameState: GameState): PrototypeU
         ${gameState.startupOpen ? renderStartPanel(gameState) : gameState.dayIntroOpen ? renderDayPanel(gameState) : ""}
         ${showChapterPanel ? renderChapterPanel(gameState.getCurrentScene(), stage, gameState) : ""}
         ${showSynthesisPanel ? renderSynthesisPanel(gameState) : ""}
-        ${activeDialogue && !gameState.startupOpen && !gameState.dayIntroOpen && overlayMode === "none" ? renderDialoguePanel(activeDialogue, gameState) : ""}
+        ${activeDialogue && !gameState.startupOpen && !gameState.dayIntroOpen && overlayMode === "none" ? renderDialoguePanel(activeDialogue, gameState, soundControls) : ""}
         ${overlayMode === "notebook" ? renderNotebook(collected, allEvidence, gameState) : ""}
         ${overlayMode === "map" ? renderMap(collected, gameState) : ""}
         ${overlayMode === "sound" ? renderSoundPanel(soundControls) : ""}
@@ -520,7 +525,12 @@ export function createUi(root: HTMLDivElement, gameState: GameState): PrototypeU
   return ui;
 }
 
-function renderDialoguePanel(dialogue: DialogueNode, gameState: GameState): string {
+function renderDialoguePanel(dialogue: DialogueNode, gameState: GameState, sound?: SoundControls): string {
+  const settings=sound?.getSettings();
+  const speaking=!!settings?.dialogue;
+  const label=speaking?"Mute dialogue":"Read dialogue aloud";
+  const speechButton=sound?.speechSupported && !settings?.muted
+    ? `<button class="icon-button dialogue-audio" data-action="toggle-dialogue" aria-label="${label}" title="${label}"><i data-lucide="${speaking?'volume-2':'volume-x'}"></i></button>` : "";
   const survey=gameState.getFieldworkView();
   if(survey?.guided) {
     const guide=survey.guided;
@@ -528,12 +538,12 @@ function renderDialoguePanel(dialogue: DialogueNode, gameState: GameState): stri
     const route=guide.mapPolyline?`<polyline points="${guide.mapPolyline.map(p=>`${p[0]*scale},${p[1]*scale}`).join(' ')}" fill="none" stroke="#fff4d4" stroke-width="220" stroke-linejoin="round"/><polyline points="${guide.mapPolyline.map(p=>`${p[0]*scale},${p[1]*scale}`).join(' ')}" fill="none" stroke="#926b24" stroke-width="95" stroke-linejoin="round"/>`:'';
 
     const marker=`<circle cx="${point.x*scale}" cy="${point.y*scale}" r="250" fill="#a32c20" stroke="#fff4d4" stroke-width="85"/><text x="${point.x*scale}" y="${point.y*scale+900}" text-anchor="middle" font-size="590" font-weight="bold" fill="#812018" stroke="#fff4d4" stroke-width="130" paint-order="stroke">${escapeHtml(point.label)}</text>`;
-    return `<aside class="overlay-panel map-panel pump-comparison-panel" aria-label="Snow’s map comparison"><div class="panel-header"><strong>${escapeHtml(guide.progress)}</strong><button class="icon-button" data-action="close-dialogue" aria-label="Close map comparison"><i data-lucide="x"></i></button></div><div class="map-exercise-layout"><div><div class="route-map-surface"><svg class="map-exercise-map" viewBox="0 0 ${broadStreetMapViewBoxSize} ${broadStreetMapViewBoxSize}" role="img" aria-label="${escapeHtml(point.label)} marked on Snow’s map${gameState.hasWalkingBoundary()?' outside the Broad Street pump service area':''}">${renderCustomMapBase(new Set(gameState.getCollectedEvidence().map(c=>c.id)),gameState,gameState.hasWalkingBoundary())}${route}${guide.mapPumps.map(p=>`<text x="${p.x*scale}" y="${p.y*scale-440}" text-anchor="${p.x>85?'end':p.x<20?'start':'middle'}" font-size="590" font-weight="bold" fill="#075d55" stroke="#fff4d4" stroke-width="130" paint-order="stroke">${escapeHtml(p.label)}</text>`).join('')}${marker}</svg>${guide.markerFraction!==undefined?`<button class="route-marker-handle" data-action="route-marker" role="slider" aria-label="Route marker: use arrow keys to move along the route" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(guide.markerFraction*100)}" aria-valuetext="${escapeHtml(guide.results.map(r=>r.label+': '+r.time).join('; '))}" style="left:${point.x}%;top:${point.y}%"></button>`:''}</div><p class="map-exercise-caption">Red marker: ${escapeHtml(point.label)}${gameState.hasWalkingBoundary()?' · Green line: pump service area':''}</p></div><div><span>John Snow</span><h3>${escapeHtml(guide.title)}</h3><p aria-live="polite">${escapeHtml(guide.text)}</p>${guide.results.length?`<dl class="pump-comparison-results">${guide.results.map(result=>`<div><dt>${escapeHtml(result.label)}</dt><dd>${escapeHtml(result.time)}</dd></div>`).join('')}</dl>`:''}<div class="conversation-choices">${guide.actions.map(action=>`<button class="question-button" data-action="guided-survey" data-step="${action.id}" data-survey-key="${guide.key}">${escapeHtml(action.label)}</button>`).join('')}</div></div></div></aside>`;
+    return `<aside class="overlay-panel map-panel pump-comparison-panel" aria-label="Snow’s map comparison"><div class="panel-header"><strong>${escapeHtml(guide.progress)}</strong>${speechButton}<button class="icon-button" data-action="close-dialogue" aria-label="Close map comparison"><i data-lucide="x"></i></button></div><div class="map-exercise-layout"><div><div class="route-map-surface"><svg class="map-exercise-map" viewBox="0 0 ${broadStreetMapViewBoxSize} ${broadStreetMapViewBoxSize}" role="img" aria-label="${escapeHtml(point.label)} marked on Snow’s map${gameState.hasWalkingBoundary()?' outside the Broad Street pump service area':''}">${renderCustomMapBase(new Set(gameState.getCollectedEvidence().map(c=>c.id)),gameState,gameState.hasWalkingBoundary())}${route}${guide.mapPumps.map(p=>`<text x="${p.x*scale}" y="${p.y*scale-440}" text-anchor="${p.x>85?'end':p.x<20?'start':'middle'}" font-size="590" font-weight="bold" fill="#075d55" stroke="#fff4d4" stroke-width="130" paint-order="stroke">${escapeHtml(p.label)}</text>`).join('')}${marker}</svg>${guide.markerFraction!==undefined?`<button class="route-marker-handle" data-action="route-marker" role="slider" aria-label="Route marker: use arrow keys to move along the route" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(guide.markerFraction*100)}" aria-valuetext="${escapeHtml(guide.results.map(r=>r.label+': '+r.time).join('; '))}" style="left:${point.x}%;top:${point.y}%"></button>`:''}</div><p class="map-exercise-caption">Red marker: ${escapeHtml(point.label)}${gameState.hasWalkingBoundary()?' · Green line: pump service area':''}</p></div><div><span>John Snow</span><h3>${escapeHtml(guide.title)}</h3><p aria-live="polite">${escapeHtml(guide.text)}</p>${guide.results.length?`<dl class="pump-comparison-results">${guide.results.map(result=>`<div><dt>${escapeHtml(result.label)}</dt><dd>${escapeHtml(result.time)}</dd></div>`).join('')}</dl>`:''}<div class="conversation-choices">${guide.actions.map(action=>`<button class="question-button" data-action="guided-survey" data-step="${action.id}" data-survey-key="${guide.key}">${escapeHtml(action.label)}</button>`).join('')}</div></div></div></aside>`;
   }
   const view = gameState.getConversationView();
   if (view) return `
     <aside class="dialogue-panel conversation-panel${view.map ? ' conversation-map-panel' : ''}" aria-label="${escapeHtml(view.speaker)} conversation">
-      <div class="dialogue-header"><strong>${escapeHtml(view.speaker)}</strong>
+      <div class="dialogue-header"><strong>${escapeHtml(view.speaker)}</strong>${speechButton}
         <button class="icon-button" data-action="close-dialogue" aria-label="Close conversation"><i data-lucide="x"></i></button></div>
       <div class="conversation-content">
       ${view.map ? `<figure class="recap-map"><svg class="map-exercise-map" viewBox="0 0 ${broadStreetMapViewBoxSize} ${broadStreetMapViewBoxSize}" role="img" aria-label="${view.map==='deaths'?'Deaths plotted around the Broad Street pump':'Streets and pumps around Broad Street, before plotting deaths'}">${renderCustomMapBase(new Set(gameState.getCollectedEvidence().map(c=>c.id)),gameState,view.map==='deaths')}</svg><figcaption>${view.map==='deaths'?'Bars: deaths · ':''}Teal circles: pumps</figcaption></figure>` : ''}
@@ -1205,16 +1215,16 @@ function escapeHtml(value: string): string {
 }
 
 function renderSoundPanel(controls?: SoundControls): string {
-  const settings=controls?.getSettings()??{muted:true,ambience:0,effects:0};
+  const settings=controls?.getSettings()??{muted:true,ambience:0,effects:0,dialogue:0};
   return `<aside class="overlay-panel notebook-panel" aria-label="Sound settings">
     <div class="panel-header"><div><span>Preferences</span><strong>Sound</strong></div>
       <button class="icon-button" data-action="close" aria-label="Close sound settings"><i data-lucide="x"></i></button></div>
     <div class="panel-body sound-settings">
       <button class="secondary-action" data-action="toggle-sound" aria-pressed="${settings.muted}">${settings.muted?"Unmute sound":"Mute sound"}</button>
-      ${(["ambience","effects"] as const).map(channel=>`<div class="sound-level"><span>${channel==="ambience"?"Ambience":"Effects"}: <strong>${Math.round(settings[channel]*100)}%</strong></span>
+      ${(Object.keys(soundChannels) as SoundChannel[]).filter(channel=>channel!=="dialogue" || controls?.speechSupported).map(channel=>`<div class="sound-level"><span>${soundChannels[channel]}: <strong>${Math.round(settings[channel]*100)}%</strong></span>
         <button class="secondary-action" data-action="${channel}-down" aria-label="Lower ${channel}" ${settings[channel]<=0?"disabled":""}>−</button>
         <button class="secondary-action" data-action="${channel}-up" aria-label="Raise ${channel}" ${settings[channel]>=1?"disabled":""}>+</button></div>`).join("")}
-      <p>All clues and actions remain available visually. Ambience softens while you read. Sound starts after you interact with the app.</p>
+      <p>${controls?.speechSupported?"Dialogue uses your browser’s English voices. Set it to 0% for text only.":"Spoken dialogue is unavailable in this browser."} Ambience softens while you read.</p>
       <p><a href="${import.meta.env?.BASE_URL??"/"}audio/credits.html" target="_blank" rel="noopener">Audio sources and credits</a> · <a href="${import.meta.env?.BASE_URL??"/"}licenses/wooden-barrels.txt" target="_blank" rel="noopener">Barrel model credit</a> · <a href="${import.meta.env?.BASE_URL??"/"}licenses/workhouse-hand-pump.txt" target="_blank" rel="noopener">Pump model credit</a></p>
     </div></aside>`;
 }

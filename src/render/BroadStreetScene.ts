@@ -13,7 +13,7 @@ import { AdditionalHousehold } from "../walkable/AdditionalHousehold";
 import { BoardRoom } from "../walkable/BoardRoom";
 import * as THREE from "three";
 import { PropHold, propFor, grabReach } from "../walkable/InspectableProps";
-import type { Soundscape, SoundChannel } from "../audio/Soundscape";
+import { soundChannels, type Soundscape, type SoundChannel } from "../audio/Soundscape";
 import { PumpCourtyard, pumpPosition } from "../walkable/PumpCourtyard";
 import { SnowOffice, officeDeskTarget } from "../walkable/SnowOffice";
 import { BreweryRoom, breweryOwnersTarget } from "../walkable/BreweryRoom";
@@ -42,12 +42,13 @@ type HotspotVisual = {
 };
 
 type VrPanelMode = "home" | "map" | "notebook" | "synthesis" | "sound" | "settings" | "height" | "controls";
-type VrPanelIcon = "map" | "notebook" | "x";
+type VrPanelIcon = "map" | "notebook" | "x" | "voice" | "quiet";
 
 type VrButtonAction =
   | { type: "mode"; mode: VrPanelMode }
   | { type: "sound-level"; channel: SoundChannel; delta: number }
   | { type: "sound-mute" }
+  | { type: "toggle-dialogue" }
   | { type: "haptics-toggle" }
   | { type: "height-adjust"; delta: number }
   | { type: "height-toggle" }
@@ -562,6 +563,7 @@ export class BroadStreetScene {
 
   endDay(): void {
     if(this.dayTransition.active || !this.gameState.canEndDay())return;
+    this.sound?.showDialogue();
     this.resetTactileInteractions();this.desktopMovement.clear();this.vrWalking.reset();
     this.vrSelectionStarts.clear();this.vrShortcuts.clear();this.vrControllerButtonStates.clear();
     this.dayTransition.start(()=>{
@@ -1639,6 +1641,9 @@ export class BroadStreetScene {
       case "sound-mute":
         this.sound?.toggleMuted();
         break;
+      case "toggle-dialogue":
+        this.sound?.toggleDialogue();
+        break;
       case "sound-level":
         if(this.sound)this.sound.setLevel(action.channel,this.sound.getSettings()[action.channel]+action.delta);
         break;
@@ -1790,6 +1795,7 @@ export class BroadStreetScene {
   }
 
   private hideVrPanel(startIdleHintTimer = true, preserveAnswer = false): void {
+    this.sound?.showDialogue();
     if(!preserveAnswer)this.gameState.clearActiveDialogueAnswer();
     this.vrStatus = this.getDefaultVrStatus();
     this.vrPanelVisible = false;
@@ -1820,6 +1826,12 @@ export class BroadStreetScene {
     return "Trigger selects. Grip grabs objects; stick click opens the menu. Right stick turns.";
   }
 
+  private addDialogueAudioButton(y: number): void {
+    if(!this.sound?.speechSupported)return;
+    const settings=this.sound.getSettings();
+    if(!settings.muted)this.addVrIconButton(settings.dialogue ? "voice" : "quiet",.96,y,.20,{type:"toggle-dialogue"});
+  }
+
   private rebuildVrPanel(): void {
     this.vrPanelDirty = false;
     this.clearVrPanel();
@@ -1832,6 +1844,8 @@ export class BroadStreetScene {
     }
 
     if(this.vrPanelMode==='map' && !this.gameState.canUseMap())this.vrPanelMode='home';
+    const dialogueVisible=this.vrPanelMode==="home" && !this.gameState.startupOpen && !this.gameState.dayIntroOpen && !this.dayTransition?.active;
+    this.sound?.showDialogue(dialogueVisible ? this.gameState : undefined);
     const currentLocation = this.gameState.getCurrentLocation();
     this.vrSurfaceHeight=vrPanelHeight;
     if(this.gameState.startupOpen || this.gameState.dayIntroOpen) {
@@ -1862,7 +1876,8 @@ export class BroadStreetScene {
     if(survey?.guided){
       const guide=survey.guided;
       this.vrSurfaceHeight=2.5;
-      this.addVrText(guide.progress,-.1,1.05,2.2,.13,{fontSize:24,color:'#f1d79c'});
+      this.addVrText(guide.progress,-.24,1.05,2.08,.13,{fontSize:24,color:'#f1d79c'});
+      this.addDialogueAudioButton(1.05);
       this.addVrIconButton('x',1.22,1.05,.2,{type:'close-dialogue'});
       this.addVrText(guide.title,0,.81,2.5,.20,{fontSize:30});
       this.addVrMap(.66,.02,1.25,1.25,false,this.gameState.hasWalkingBoundary());
@@ -1876,7 +1891,8 @@ export class BroadStreetScene {
       this.placeVrPanelInFront();
     if(conversation?.map) {
       this.vrSurfaceHeight=2.35;
-      this.addVrText('Day 1 review · John Snow',-.1,.97,2.2,.15,{fontSize:30,color:'#f1d79c'});
+      this.addVrText('Day 1 review · John Snow',-.24,.97,2.08,.15,{fontSize:30,color:'#f1d79c'});
+      this.addDialogueAudioButton(.97);
       this.addVrIconButton('x',1.22,.97,.2,{type:'close-dialogue'});
       this.addVrMap(.66,.14,1.25,1.25,true,conversation.map==='deaths');
       this.addVrText(conversation.map==='deaths'?'Bars: deaths · Teal circles: pumps':'Teal circles: pumps',.66,-.58,1.25,.18,{fontSize:21});
@@ -1889,7 +1905,8 @@ export class BroadStreetScene {
     }
     if (conversation) {
       this.vrSurfaceHeight = 1.32;
-      this.addVrText(conversation.speaker, -.10, .48, 2.28, .14, { fontSize: 34, color: "#f1d79c", weight: "700" });
+      this.addVrText(conversation.speaker, -.24, .48, 2.08, .14, { fontSize: 34, color: "#f1d79c", weight: "700" });
+      this.addDialogueAudioButton(.48);
       this.addVrIconButton("x", 1.22, .48, .2, {type:"close-dialogue"});
       this.addVrText(conversation.text, 0, .17, 2.46, .40, {fontSize:30, color:"#e7ece8"});
       conversation.choices.forEach((choice,index) => this.addVrPanelButton(choice.label, 0, -.15-index*.18, 2.46, .16,
@@ -2018,16 +2035,19 @@ export class BroadStreetScene {
   }
 
   private buildVrSoundPanel(): void {
-    const settings=this.sound?.getSettings()??{muted:true,ambience:0,effects:0};
-    this.addVrText("Sound",0,.39,2.2,.15,{fontSize:38,color:"#f1d79c"});
-    this.addVrPanelButton(settings.muted?"Unmute sound":"Mute sound",0,.13,1.3,.22,{type:"sound-mute"});
-    (["ambience","effects"] as const).forEach((channel,index)=>{
-      const y=-.19-index*.30;
-      this.addVrText(`${channel==="ambience"?"Ambience":"Effects"}: ${Math.round(settings[channel]*100)}%`,0,y,1.4,.16,{fontSize:30});
+    const settings=this.sound?.getSettings()??{muted:true,ambience:0,effects:0,dialogue:0};
+    this.addVrText("Sound",0,.53,2.2,.15,{fontSize:38,color:"#f1d79c"});
+    this.addVrPanelButton(settings.muted?"Unmute sound":"Mute sound",0,.27,1.3,.22,{type:"sound-mute"});
+    (Object.keys(soundChannels) as SoundChannel[]).forEach((channel,index)=>{
+      const y=-.03-index*.27;
+      if(channel==="dialogue" && !this.sound?.speechSupported){
+        this.addVrText("Spoken dialogue unavailable",0,y,2.4,.16,{fontSize:28});return;
+      }
+      this.addVrText(`${soundChannels[channel]}: ${Math.round(settings[channel]*100)}%`,0,y,1.4,.16,{fontSize:30});
       this.addVrPanelButton("−",-.96,y,.28,.20,{type:"sound-level",channel,delta:-.1});
       this.addVrPanelButton("+",.96,y,.28,.20,{type:"sound-level",channel,delta:.1});
     });
-    this.addVrText("All clues and actions remain available visually.",0,-.78,2.4,.15,{fontSize:25,color:"#b9c9c4"});
+    this.addVrText("All clues and actions remain available visually.",0,-.84,2.4,.15,{fontSize:25,color:"#b9c9c4"});
   }
 
   private buildVrHomePanel(): void {
@@ -3209,6 +3229,22 @@ function drawVrPanelIcon(
   const bottom = rect.y + rect.height * 0.75;
   const midX = rect.x + rect.width * 0.5;
   const midY = rect.y + rect.height * 0.5;
+
+  if (icon === "voice" || icon === "quiet") {
+    const u=rect.width*.1;
+    ctx.beginPath();
+    ctx.moveTo(left,midY-u);ctx.lineTo(midX-1.6*u,midY-u);ctx.lineTo(midX,top);
+    ctx.lineTo(midX,bottom);ctx.lineTo(midX-1.6*u,midY+u);ctx.lineTo(left,midY+u);
+    ctx.closePath();ctx.stroke();
+    ctx.beginPath();
+    if(icon==="voice") {
+      ctx.arc(midX,midY,2.35*u,-.8,.8);
+    } else {
+      ctx.moveTo(midX+u,midY-u);ctx.lineTo(right,midY+u);
+      ctx.moveTo(right,midY-u);ctx.lineTo(midX+u,midY+u);
+    }
+    ctx.stroke();ctx.restore();return;
+  }
 
   if (icon === "x") {
     ctx.beginPath();
