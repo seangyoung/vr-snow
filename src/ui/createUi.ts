@@ -1224,7 +1224,7 @@ function renderSoundPanel(controls?: SoundControls): string {
       ${(Object.keys(soundChannels) as SoundChannel[]).filter(channel=>channel!=="dialogue" || controls?.speechSupported).map(channel=>`<div class="sound-level"><span>${soundChannels[channel]}: <strong>${Math.round(settings[channel]*100)}%</strong></span>
         <button class="secondary-action" data-action="${channel}-down" aria-label="Lower ${channel}" ${settings[channel]<=0?"disabled":""}>−</button>
         <button class="secondary-action" data-action="${channel}-up" aria-label="Raise ${channel}" ${settings[channel]>=1?"disabled":""}>+</button></div>`).join("")}
-      <p>${controls?.speechSupported?"Dialogue uses your browser’s English voices. Set it to 0% for text only.":"Spoken dialogue is unavailable in this browser."} Ambience softens while you read.</p>
+      <p>${controls?.speechSupported?"Set dialogue to 0% for text only.":"Spoken dialogue is unavailable in this browser."} Ambience softens while you read.</p>
       <p><a href="${import.meta.env?.BASE_URL??"/"}audio/credits.html" target="_blank" rel="noopener">Audio sources and credits</a> · <a href="${import.meta.env?.BASE_URL??"/"}licenses/wooden-barrels.txt" target="_blank" rel="noopener">Barrel model credit</a> · <a href="${import.meta.env?.BASE_URL??"/"}licenses/workhouse-hand-pump.txt" target="_blank" rel="noopener">Pump model credit</a></p>
     </div></aside>`;
 }

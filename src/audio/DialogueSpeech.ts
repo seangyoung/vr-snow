@@ -1,5 +1,6 @@
 import type { ActorId } from "../simulation/conversations";
 import type { GameState } from "../simulation/gameState";
+import { LocalSpeech } from "./LocalSpeech";
 
 type DialogueSource = Pick<GameState, "getConversationView" | "getFieldworkView">;
 type Line = { actor: ActorId; beat: string; text: string };
@@ -91,22 +92,37 @@ function browserSpeech(): SpeechSynthesis | undefined {
 export class DialogueSpeech {
   private line?: Line;
   private active?: SpeechSynthesisUtterance;
+  private startTimer?: ReturnType<typeof setTimeout>;
+  private useLocal = false;
   private voices = new Map<ActorId, SpeechSynthesisVoice>();
   constructor(
     private readonly synth = browserSpeech(),
     private readonly utterance = (text: string) => new SpeechSynthesisUtterance(text),
+    private readonly local = new LocalSpeech(),
   ) {
     // Trigger asynchronous voice discovery before the first interview.
     try { synth?.getVoices(); } catch { /* The default voice can still work. */ }
   }
-  get supported(): boolean { return !!this.synth; }
+  get supported(): boolean { return !!this.synth || this.local.supported; }
+
+  connect(context: AudioContext, master: GainNode): void {
+    this.local.connect(context, master);
+  }
 
   show(game: DialogueSource | undefined, volume: number): void {
-    const line = game && volume > 0 && this.synth ? currentLine(game) : undefined;
+    const line = game && volume > 0 && this.supported ? currentLine(game) : undefined;
     if (this.line?.beat === line?.beat && this.line?.actor === line?.actor && this.line?.text === line?.text) return;
     this.stop();
-    if (!line || !this.synth) return;
+    if (!line) return;
     this.line = line;
+    const { cast, slot, rate, pitch } = deliveries[line.actor];
+    const fallback = (text: string) => {
+      if (this.line !== line || !this.local.supported) return;
+      this.useLocal = true;
+      this.cancelNative();
+      this.local.speak(text, cast === "women" ? "slt" : slot % 2 ? "rms" : "awb", pitch, rate, volume);
+    };
+    if (!this.synth || this.useLocal) return fallback(spokenText(line.text));
     let voice = this.voices.get(line.actor);
     if (!voice) {
       try {
@@ -124,27 +140,45 @@ export class DialogueSpeech {
         utterance.lang = voice?.lang || "en-GB";
         if (voice) utterance.voice = voice;
         utterance.volume = volume;
-        utterance.rate = deliveries[line.actor].rate;
-        utterance.pitch = deliveries[line.actor].pitch;
+        utterance.rate = rate;
+        utterance.pitch = pitch;
+        utterance.onstart = () => {
+          if (this.active === utterance) clearTimeout(this.startTimer);
+        };
         utterance.onend = () => {
           if (this.active !== utterance) return;
+          clearTimeout(this.startTimer);
           this.active = undefined;
           speak(index + 1);
         };
-        utterance.onerror = () => {
-          if (this.active === utterance) this.active = undefined;
+        const retry = () => {
+          if (this.active === utterance) fallback(sentences.slice(index).join(" "));
         };
+        utterance.onerror = retry;
         this.active = utterance;
+        // Some browsers expose the API but never start or report an error.
+        if (this.local.supported) this.startTimer = setTimeout(retry, 3000);
         this.synth!.speak(utterance);
-      } catch { this.active = undefined; }
+      } catch { fallback(sentences.slice(index).join(" ")); }
     };
     speak(0);
   }
 
-  stop(): void {
-    this.line = undefined;
+  private cancelNative(): void {
+    clearTimeout(this.startTimer);
     if (!this.active) return;
     this.active = undefined;
     try { this.synth?.cancel(); } catch { /* Text remains available. */ }
+  }
+
+  stop(): void {
+    this.line = undefined;
+    this.cancelNative();
+    this.local.stop();
+  }
+
+  dispose(): void {
+    this.stop();
+    this.local.dispose();
   }
 }

@@ -11,6 +11,8 @@
     "preview": "vite preview --host 127.0.0.1"
   },
   "dependencies": {
+    "@bjorn3/browser_wasi_shim": "0.4.2",
+    "@echogarden/flite-wasi": "0.1.1",
     "lucide": "^0.468.0",
     "three": "^0.181.0"
   },

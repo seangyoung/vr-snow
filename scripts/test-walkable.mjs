@@ -8,7 +8,7 @@ import * as THREE from "three";
 
 // Compile into the ignored dependency cache; no additional test dependency.
 const output = resolve("node_modules/.cache/walkable-tests");
-for (const name of ["walkable/InteractionFeedback", "walkable/PropTargeting", "render/PanelDepthLayers", "render/DayTransition", "walkable/StreetBoundary", "walkable/ControllerVisuals", "walkable/ObjectInspection", "walkable/InteractionIdleHint", "simulation/streetPopulation", "walkable/WorkhousePump", "simulation/campaign", "simulation/campaignConversations", "simulation/fieldwork", "simulation/waterSamples", "walkable/AdditionalHousehold", "walkable/PumpSurveyStop", "walkable/BoardRoom", "simulation/conversations", "walkable/CharacterIdle", "walkable/InspectableProps", "walkable/PumpAction", "ui/createUi", "ui/DesktopKeyboard", "ui/OutsidePanelDismiss", "render/BroadStreetScene", "walkable/WalkableArea", "walkable/SnowOffice", "walkable/SnowCharacter", "walkable/SceneCharacters", "walkable/StreetNewspaper", "audio/Soundscape", "audio/DialogueSpeech", "audio/ambience", "walkable/FurnishedRoom", "walkable/BakedRoomLighting", "walkable/RegistrarRoom", "walkable/HouseholdRoom", "walkable/WorkhouseCourtyard", "walkable/ManufactoryRoom", "walkable/BreweryRoom", "walkable/DesktopMovement", "walkable/locomotion", "walkable/VrInput", "walkable/PumpCourtyard", "walkable/WorldTravelTargets", "walkable/TravelRoutes", "simulation/gameState", "simulation/content", "simulation/types"]) {
+for (const name of ["walkable/InteractionFeedback", "walkable/PropTargeting", "render/PanelDepthLayers", "render/DayTransition", "walkable/StreetBoundary", "walkable/ControllerVisuals", "walkable/ObjectInspection", "walkable/InteractionIdleHint", "simulation/streetPopulation", "walkable/WorkhousePump", "simulation/campaign", "simulation/campaignConversations", "simulation/fieldwork", "simulation/waterSamples", "walkable/AdditionalHousehold", "walkable/PumpSurveyStop", "walkable/BoardRoom", "simulation/conversations", "walkable/CharacterIdle", "walkable/InspectableProps", "walkable/PumpAction", "ui/createUi", "ui/DesktopKeyboard", "ui/OutsidePanelDismiss", "render/BroadStreetScene", "walkable/WalkableArea", "walkable/SnowOffice", "walkable/SnowCharacter", "walkable/SceneCharacters", "walkable/StreetNewspaper", "audio/Soundscape", "audio/DialogueSpeech", "audio/LocalSpeech", "audio/flite", "audio/ambience", "walkable/FurnishedRoom", "walkable/BakedRoomLighting", "walkable/RegistrarRoom", "walkable/HouseholdRoom", "walkable/WorkhouseCourtyard", "walkable/ManufactoryRoom", "walkable/BreweryRoom", "walkable/DesktopMovement", "walkable/locomotion", "walkable/VrInput", "walkable/PumpCourtyard", "walkable/WorldTravelTargets", "walkable/TravelRoutes", "simulation/gameState", "simulation/content", "simulation/types"]) {
   const source = await readFile(`src/${name}.ts`, "utf8");
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText
     .replace(/from (["'])(\.\.?\/[^"'.]+)\1/g, 'from "$2.js"');
@@ -3945,4 +3945,68 @@ test('sparse voice lists preserve distinct deliveries and prefer a known match o
   const chrome=castWith(['Male','Female'].map(g=>({name:'Google UK English '+g,lang:'en-GB',localService:false})));
   assert.equal(chrome.get('laundress').voice.name,'Google UK English Female');
   assert.equal(chrome.get('steward').voice.name,'Google UK English Male');
+});
+
+test('the bundled voices render different, non-silent WAV files without a browser speech service',async()=>{
+  const {synthesize}=await load("audio/flite");
+  const engine=await WebAssembly.compile(await readFile("node_modules/@echogarden/flite-wasi/flite.wasm"));
+  const game=new GameState();
+  game.dismissDayIntroduction();game.inspectHotspot('john-snow');
+  const text=game.getConversationView().text;
+  const outputs=new Set();
+  for(const voice of ['awb','rms','slt']){
+    const wav=await synthesize(engine,{id:1,text,voice,stretch:1});
+    assert.equal(Buffer.from(wav,0,4).toString(),'RIFF');
+    assert.equal(Buffer.from(wav,8,4).toString(),'WAVE');
+    assert.ok(wav.byteLength>32000);
+    assert.ok(new Int16Array(wav,44).some(sample=>Math.abs(sample)>1000));
+    outputs.add(wav.byteLength);
+  }
+  assert.equal(outputs.size,3);
+});
+
+test('missing native speech keeps VR dialogue controls and assigns local voices by speaker',()=>{
+  const lines=[];
+  const local={supported:true,speak:(...args)=>lines.push(args),stop(){}};
+  const speech=new DialogueSpeech(undefined,undefined,local);
+  const sound=new Soundscape(undefined,undefined,undefined,speech);
+  assert.equal(sound.speechSupported,true);
+  for(const actorId of ['john-snow','whitehead','seamstress']){
+    const game={getConversationView:()=>({actorId,beatId:'hello',id:'test',text:'Good morning.'})};
+    sound.showDialogue(game);sound.showDialogue(game);
+  }
+  assert.deepEqual(lines.map(line=>line[1]),['awb','rms','slt']);
+  assert.ok(lines.every(line=>line[4]===.8));
+});
+
+test('a failed native voice falls back from the current sentence without replaying closed turns',()=>{
+  const requests=[],lines=[];
+  const local={supported:true,speak:text=>lines.push(text),stop(){}};
+  const speech=new DialogueSpeech({getVoices:()=>[],speak:u=>requests.push(u),cancel(){}},text=>({text}),local);
+  const turn=text=>speech.show({getConversationView:()=>({actorId:'john-snow',beatId:'hello',id:'test',text})},.8);
+  turn('Previous turn.');
+  turn('First sentence. Second sentence. Third sentence.');
+  requests[0].onerror();
+  requests[1].onstart();requests[1].onend();
+  requests[2].onerror();requests[2].onend();
+  turn('Next turn.');
+  assert.deepEqual(lines,['Second sentence. Third sentence.','Next turn.']);
+  assert.equal(requests.length,3);
+  speech.stop();
+});
+
+test('closing a turn discards both late worker messages and in-flight audio decodes',async()=>{
+  const {LocalSpeech}=await load("audio/LocalSpeech");
+  const local=new LocalSpeech();
+  let complete,decodes=0;
+  local.connect({
+    decodeAudioData:()=>{decodes++;return new Promise(resolve=>{complete=resolve;});},
+    createBufferSource:()=>{decodes++;},
+  },{});
+  local.pending={id:2,pitch:1,volume:.8};
+  await local.play({id:1,wav:new ArrayBuffer(1)});
+  assert.equal(decodes,0);
+  const playback=local.play({id:2,wav:new ArrayBuffer(1)});
+  local.stop();complete();await playback;
+  assert.equal(decodes,1);
 });

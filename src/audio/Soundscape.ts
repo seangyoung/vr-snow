@@ -114,6 +114,7 @@ export class Soundscape implements SoundControls {
       if(!this.context) {
         const c=this.context=this.createContext();
         this.master=c.createGain();this.master.connect(c.destination);
+        this.speech.connect(c,this.master);
         this.ambience=c.createGain();this.ambience.connect(this.master);
         this.effects=c.createGain();this.effects.connect(this.master);
         this.master.gain.value=0;this.applyLevels();
@@ -339,7 +340,7 @@ export class Soundscape implements SoundControls {
     else if(this.context)void this.unlock();
   }
   dispose(): void {
-    this.speech.stop();
+    this.speech.dispose();
     this.stopWater();
     this.disposed=true;this.loadAbort.abort();this.recordings.clear();this.walkingClips.clear();
     for(const node of this.allSources) {try{node.source.stop();}catch{}node.source.disconnect();node.filter.disconnect();node.panner.disconnect();node.gain.disconnect();}
