@@ -1,3 +1,5 @@
+import { KokoroSpeech } from "./KokoroSpeech";
+import { cast as kokoroCast, samples, spokenText, type Engine } from "./voicePreview";
 import type { ActorId } from "../simulation/conversations";
 import type { GameState } from "../simulation/gameState";
 import { LocalSpeech } from "./LocalSpeech";
@@ -76,12 +78,6 @@ function chooseVoice(voices: SpeechSynthesisVoice[], actor: ActorId) {
   return pool[slot % pool.length];
 }
 
-function spokenText(text: string): string {
-  return text.replace(/\b(\d+)m (\d+)s\b/g, (_, minutes, seconds) =>
-    Number(minutes) + " minute" + (Number(minutes) === 1 ? "" : "s") +
-    (Number(seconds) ? " and " + Number(seconds) + " second" + (Number(seconds) === 1 ? "" : "s") : ""));
-}
-
 function browserSpeech(): SpeechSynthesis | undefined {
   try {
     if (typeof SpeechSynthesisUtterance !== "undefined") return window.speechSynthesis;
@@ -91,6 +87,25 @@ function browserSpeech(): SpeechSynthesis | undefined {
 /** One shared reader for desktop and immersive panels. Playback never advances the inquiry. */
 export class DialogueSpeech {
   private line?: Line;
+  private engine?: Engine;
+  private failed = false;
+  readonly kokoro = new KokoroSpeech();
+
+  get voiceLabel(): string {
+    if (this.engine === "Kokoro" && this.failed) return "Flite*";
+    return this.kokoro.status || this.engine || "";
+  }
+
+  select(engine: Engine): void {
+    this.stop();
+    this.engine = engine;
+    this.failed = false;
+  }
+
+  sample(actor: keyof typeof samples, volume: number): void {
+    this.stop();
+    if (volume > 0) this.read({actor,beat:"sample",text:samples[actor]},volume);
+  }
   private active?: SpeechSynthesisUtterance;
   private startTimer?: ReturnType<typeof setTimeout>;
   private useLocal = false;
@@ -107,13 +122,17 @@ export class DialogueSpeech {
 
   connect(context: AudioContext, master: GainNode): void {
     this.local.connect(context, master);
+    this.kokoro.connect(context, master);
   }
 
   show(game: DialogueSource | undefined, volume: number): void {
     const line = game && volume > 0 && this.supported ? currentLine(game) : undefined;
     if (this.line?.beat === line?.beat && this.line?.actor === line?.actor && this.line?.text === line?.text) return;
     this.stop();
-    if (!line) return;
+    if (line) this.read(line,volume);
+  }
+
+  private read(line: Line, volume: number): void {
     this.line = line;
     const { cast, slot, rate, pitch } = deliveries[line.actor];
     const fallback = (text: string) => {
@@ -122,7 +141,16 @@ export class DialogueSpeech {
       this.cancelNative();
       this.local.speak(text, cast === "women" ? "slt" : slot % 2 ? "rms" : "awb", pitch, rate, volume);
     };
-    if (!this.synth || this.useLocal) return fallback(spokenText(line.text));
+    if (this.engine === "Kokoro" && !this.failed) {
+      const text = spokenText(line.text);
+      return this.kokoro.speak({voice:kokoroCast[line.actor],text,rate}, volume, () => {
+        if (this.line !== line) return;
+        this.failed = true;
+        fallback(text);
+        this.kokoro.onChange?.();
+      });
+    }
+    if (this.engine || !this.synth || this.useLocal) return fallback(spokenText(line.text));
     let voice = this.voices.get(line.actor);
     if (!voice) {
       try {
@@ -175,10 +203,12 @@ export class DialogueSpeech {
     this.line = undefined;
     this.cancelNative();
     this.local.stop();
+    this.kokoro.stop();
   }
 
   dispose(): void {
     this.stop();
     this.local.dispose();
+    this.kokoro.dispose();
   }
 }

@@ -1,3 +1,4 @@
+import { cast, spokenText, type Engine, type samples } from "./voicePreview";
 import { ambienceProfiles, clipGroups, type AmbientEvent, type ClipGroup, type SoundPoint } from "./ambience";
 import { DialogueSpeech } from "./DialogueSpeech";
 import type { GameState } from "../simulation/gameState";
@@ -12,9 +13,14 @@ export interface SoundControls {
   toggleMuted(): void;
   readonly speechSupported: boolean;
   toggleDialogue(): void;
-  showDialogue(game?: GameState): void;
+  showDialogue(game?: GameState, soundPanel?: boolean): void;
+  readonly engine?: Engine;
+  readonly voiceLabel: string;
+  changeVoice(engine: Engine): void;
+  sampleVoice(actor: keyof typeof samples): void;
 }
-const storageKey="vr-snow-sound-v1";
+const storageKey="vr-snow-sound-v1:kokoro-preview";
+const voiceKey="vr-snow-voice:kokoro-preview";
 export const defaultSoundSettings: SoundSettings={muted:false,ambience:.2,effects:.35,dialogue:.8};
 export function sanitizeSoundSettings(value: unknown): SoundSettings {
   const raw=(value && typeof value==="object"?value:{}) as Partial<SoundSettings>;
@@ -84,7 +90,33 @@ export class Soundscape implements SoundControls {
   }
   getSettings(): SoundSettings {return {...this.settings};}
   get speechSupported(): boolean {return this.speech.supported;}
-  showDialogue(game?: GameState): void {
+  engine?: Engine;
+  private sampling = false;
+  get voiceLabel(): string { return this.speech.voiceLabel; }
+  enableVoicePreview(onChange: () => void): void {
+    this.engine = "Kokoro";
+    try { if (localStorage.getItem(voiceKey)==="Flite") this.engine = "Flite"; } catch { /* private browsing */ }
+    this.speech.select(this.engine);
+    this.speech.kokoro.onChange = onChange;
+  }
+  prepareOpening(text: string): void {
+    if (this.engine==="Kokoro" && !this.settings.muted && this.settings.dialogue && !this.hidden)
+      this.speech.kokoro.prepare({voice:cast["john-snow"],text:spokenText(text),rate:.95});
+  }
+  changeVoice(engine: Engine): void {
+    this.speech.select(engine);
+    this.engine = engine;
+    this.sampling = false;
+    try { localStorage.setItem(voiceKey,engine); } catch { /* keep for session */ }
+  }
+  sampleVoice(actor: keyof typeof samples): void {
+    if (this.hidden || this.disposed || this.settings.muted || !this.settings.dialogue) return;
+    this.sampling = true;
+    this.speech.sample(actor,this.settings.dialogue);
+  }
+  showDialogue(game?: GameState, soundPanel=false): void {
+    if (this.sampling && soundPanel) return;
+    this.sampling = false;
     this.speech.show(game, this.hidden || this.settings.muted || this.disposed ? 0 : this.settings.dialogue);
   }
   toggleDialogue(): void {

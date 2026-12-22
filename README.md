@@ -34,7 +34,11 @@ Broad Street is a textured, source-informed reconstruction of the pump junction,
 
 Desktop keyboard controls: WASD moves, all four arrows look, and Space/Enter selects the centered target. M opens the map; N opens the notebook. Panels use Tab/Shift+Tab or arrows to choose, Enter/Space to activate, Escape to close, and Page Up/Down to scroll. See [keyboard controls and test card](docs/desktop-keyboard.md).
 
-**Spoken dialogue** uses browser speech synthesis for the current line, including sample observations and Snow’s map instructions. The speaker button beside the panel’s close button toggles speech for this and subsequent exchanges. Dialogue starts at 80% unless muted. Player choices remain silent and the conversation waits for input. Settings are saved on the device when browser storage is available.
+**Kokoro comparison preview** — This branch defaults to Kokoro. Open Settings → Sound to select Kokoro or Flite and play the same two samples. During a conversation, press the engine name to switch and replay the current turn. “Flite*” indicates automatic fallback. Choose Kokoro again in Sound to retry. The preview has its own saved game and sound preferences.
+
+The first build downloads the pinned [Kokoro ONNX and British voices](public/kokoro/credits.txt) into the ignored portion of `public/kokoro/` and verifies SHA-256 checksums. Both `npm run dev` and `npm run build` regenerate pronunciations from the campaign. Restart the dev server after editing lines. The browser downloads roughly 105 MB on first use and generates 24 kHz speech locally in a single worker. Starting day one prepares Snow’s first sentence. Up to eight complete turns are cached in memory. No generated audio is uploaded.
+
+**Production spoken dialogue** uses browser speech synthesis for the current line, including sample observations and Snow’s map instructions. The speaker button beside the panel’s close button toggles speech for this and subsequent exchanges. Dialogue starts at 80% unless muted. Player choices remain silent and the conversation waits for input. Settings are saved on the device when browser storage is available.
 
 The app prefers local English voices, with British voices favored among suitable options. The browser may use an online voice if local voices are unavailable. Voice quality, variety, and offline availability depend on the device. No recordings or speech API keys are required. The full text remains visible even if speech is unavailable.
 

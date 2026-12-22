@@ -1,4 +1,5 @@
 import "./styles.css";
+import { conversations } from "./simulation/conversations";
 import { Soundscape } from "./audio/Soundscape";
 import { GameState } from "./simulation/gameState";
 import { createUi } from "./ui/createUi";
@@ -23,6 +24,10 @@ const ui = createUi(app, gameState);
 const scene = new BroadStreetScene(canvas, gameState);
 ui.setVrEntryControl(scene.getVrEntryControl());
 const sound = new Soundscape();
+sound.enableVoicePreview(() => {
+  scene.refreshVoiceLabel();
+  for (const label of app.querySelectorAll("[data-voice-label]")) label.textContent = sound.voiceLabel;
+});
 ui.onEndDay=()=>scene.endDay();
 scene.onDayTransitionComplete=()=>ui.render();
 scene.setSoundscape(sound);
@@ -69,6 +74,10 @@ scene.onWorldTravel = (locationId) => ui.beginTravel(locationId);
 scene.onMotionLookChange = () => ui.render();
 
 gameState.onChange(() => {
+  if (!gameState.startupOpen && gameState.dayIntroOpen && gameState.day===1) {
+    const intro=conversations.find(item=>item.id==="snow-introduction")!;
+    sound.prepareOpening(intro.beats.find(beat=>beat.id===intro.start)!.text);
+  }
   const nextCount=gameState.getCollectedEvidence().length;
   if(nextCount>evidenceCount)sound.effect("evidence");
   evidenceCount=nextCount;

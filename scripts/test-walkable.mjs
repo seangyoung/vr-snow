@@ -8,7 +8,7 @@ import * as THREE from "three";
 
 // Compile into the ignored dependency cache; no additional test dependency.
 const output = resolve("node_modules/.cache/walkable-tests");
-for (const name of ["walkable/InteractionFeedback", "walkable/PropTargeting", "render/PanelDepthLayers", "render/DayTransition", "walkable/StreetBoundary", "walkable/ControllerVisuals", "walkable/ObjectInspection", "walkable/InteractionIdleHint", "simulation/streetPopulation", "walkable/WorkhousePump", "simulation/campaign", "simulation/campaignConversations", "simulation/fieldwork", "simulation/waterSamples", "walkable/AdditionalHousehold", "walkable/PumpSurveyStop", "walkable/BoardRoom", "simulation/conversations", "walkable/CharacterIdle", "walkable/InspectableProps", "walkable/PumpAction", "ui/createUi", "ui/DesktopKeyboard", "ui/OutsidePanelDismiss", "render/BroadStreetScene", "walkable/WalkableArea", "walkable/SnowOffice", "walkable/SnowCharacter", "walkable/SceneCharacters", "walkable/StreetNewspaper", "audio/Soundscape", "audio/DialogueSpeech", "audio/LocalSpeech", "audio/flite", "audio/ambience", "walkable/FurnishedRoom", "walkable/BakedRoomLighting", "walkable/RegistrarRoom", "walkable/HouseholdRoom", "walkable/WorkhouseCourtyard", "walkable/ManufactoryRoom", "walkable/BreweryRoom", "walkable/DesktopMovement", "walkable/locomotion", "walkable/VrInput", "walkable/PumpCourtyard", "walkable/WorldTravelTargets", "walkable/TravelRoutes", "simulation/gameState", "simulation/content", "simulation/types"]) {
+for (const name of ["walkable/InteractionFeedback", "walkable/PropTargeting", "render/PanelDepthLayers", "render/DayTransition", "walkable/StreetBoundary", "walkable/ControllerVisuals", "walkable/ObjectInspection", "walkable/InteractionIdleHint", "simulation/streetPopulation", "walkable/WorkhousePump", "simulation/campaign", "simulation/campaignConversations", "simulation/fieldwork", "simulation/waterSamples", "walkable/AdditionalHousehold", "walkable/PumpSurveyStop", "walkable/BoardRoom", "simulation/conversations", "walkable/CharacterIdle", "walkable/InspectableProps", "walkable/PumpAction", "ui/createUi", "ui/DesktopKeyboard", "ui/OutsidePanelDismiss", "render/BroadStreetScene", "walkable/WalkableArea", "walkable/SnowOffice", "walkable/SnowCharacter", "walkable/SceneCharacters", "walkable/StreetNewspaper", "audio/Soundscape", "audio/DialogueSpeech", "audio/LocalSpeech", "audio/KokoroSpeech", "audio/voicePreview", "audio/flite", "audio/ambience", "walkable/FurnishedRoom", "walkable/BakedRoomLighting", "walkable/RegistrarRoom", "walkable/HouseholdRoom", "walkable/WorkhouseCourtyard", "walkable/ManufactoryRoom", "walkable/BreweryRoom", "walkable/DesktopMovement", "walkable/locomotion", "walkable/VrInput", "walkable/PumpCourtyard", "walkable/WorldTravelTargets", "walkable/TravelRoutes", "simulation/gameState", "simulation/content", "simulation/types"]) {
   const source = await readFile(`src/${name}.ts`, "utf8");
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText
     .replace(/from (["'])(\.\.?\/[^"'.]+)\1/g, 'from "$2.js"');
@@ -4009,4 +4009,68 @@ test('closing a turn discards both late worker messages and in-flight audio deco
   const playback=local.play({id:2,wav:new ArrayBuffer(1)});
   local.stop();complete();await playback;
   assert.equal(decodes,1);
+});
+
+test('Quest comparison replays the active beat with the other engine and leaves progress intact',()=>{
+  const lines=[],local={supported:true,stop(){},dispose(){},speak:(text,voice)=>lines.push({text,voice})};
+  const speech=new DialogueSpeech(undefined,undefined,local);
+  speech.kokoro.speak=turn=>lines.push(turn);
+  const sound=new Soundscape(undefined,undefined,undefined,speech);
+  sound.enableVoicePreview(()=>{});
+  const game=new GameState();
+  game.dismissDayIntroduction();game.inspectHotspot('john-snow');
+  const original=game.getConversationView();
+  const scene=Object.create(BroadStreetScene.prototype);
+  Object.assign(scene,{gameState:game,sound,vrPanelMode:'home',vrPanelVisible:true,vrPanelDrawCommands:[],
+    clearVrPanel(){},addVrPanelSurface(){},addVrPanelHitboxMesh(){},
+    showVrPanel(){},refreshHotspots(){},markVrPanelDirty(){}});
+  scene.rebuildVrPanel();
+  assert.ok(scene.vrPanelDrawCommands.some(c=>c.label==='Kokoro'));
+  scene.handleVrButton({type:'change-voice',engine:'Flite'});scene.rebuildVrPanel();
+  assert.ok(scene.vrPanelDrawCommands.some(c=>c.label==='Flite'));
+  assert.deepEqual(lines.map(r=>r.voice),['bm_george','awb']);
+  assert.ok(lines.every(r=>r.text===original.text));
+  assert.deepEqual(game.getConversationView(),original);
+  scene.handleVrButton({type:'mode',mode:'sound'});scene.rebuildVrPanel();
+  for (const label of ['Kokoro','Flite','Hear Snow','Hear survivor'])
+    assert.ok(scene.vrPanelDrawCommands.some(c=>c.label===label));
+  scene.handleVrButton({type:'change-voice',engine:'Kokoro'});
+  scene.handleVrButton({type:'sample-voice',actor:'survivor'});scene.rebuildVrPanel();
+  assert.equal(lines.at(-1).voice,'bf_emma');
+  assert.equal(lines.length,3);
+  sound.toggleDialogue();sound.sampleVoice('john-snow');
+  assert.equal(lines.length,3);
+  sound.dispose();
+});
+
+test('Kokoro rejects late sentences, schedules consecutive audio, and replays cached turns without re-generating',async()=>{
+  const {KokoroSpeech}=await load("audio/KokoroSpeech");
+  const speech=new KokoroSpeech(),c=fakeAudioContext(),messages=[];
+  speech.connect(c,c.createGain());
+  speech.worker={postMessage:data=>messages.push(data),terminate(){}};
+  const line={text:'Testing. Again.',voice:'bm_fable',rate:1};
+  const sentence={id:1,samples:new Float32Array(24000),last:false};
+  speech.speak(line,.8,assert.fail);speech.stop();speech.receive(sentence);
+  assert.equal(c.sources.length,0);
+  speech.speak(line,.8,assert.fail);
+  speech.receive({...sentence,id:2});speech.receive({...sentence,id:2,last:true});
+  assert.deepEqual(c.sources.map(s=>s.startAt),[1,2]);
+  speech.stop();
+  assert.ok(c.sources.every(s=>s.stopped));
+  speech.speak(line,.4,assert.fail);
+  assert.equal(c.sources.length,4);
+  assert.equal(messages.filter(Boolean).length,2);
+  assert.equal(c.gains.at(-1).gain.value,.4);
+  speech.dispose();
+});
+
+test('a failed preview turn uses a labeled Flite fallback until Kokoro is retried',()=>{
+  const lines=[],local={supported:true,stop(){},dispose(){},speak:(text,voice)=>lines.push({text,voice})};
+  const speech=new DialogueSpeech(undefined,undefined,local);
+  speech.kokoro.speak=(_,volume,fail)=>fail();
+  speech.select('Kokoro');speech.sample('survivor',.8);
+  assert.equal(speech.voiceLabel,'Flite*');
+  assert.equal(lines[0].voice,'slt');
+  speech.select('Kokoro');
+  assert.equal(speech.voiceLabel,'Kokoro');
 });

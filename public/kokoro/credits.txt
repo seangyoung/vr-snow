@@ -1,0 +1,16 @@
+Kokoro voice comparison
+
+Kokoro-82M v1.0 by hexgrad, ONNX export by ONNX Community.
+https://huggingface.co/hexgrad/Kokoro-82M
+https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/tree/1939ad2a8e416c0acfeecc08a694d14ef25f2231
+The quantized model, tokenizer and eight British voice vectors are unmodified.
+Distributed under the Apache License 2.0 (apache-2.0.txt).
+
+ONNX Runtime Web 1.24.3 by Microsoft.
+https://github.com/microsoft/onnxruntime/tree/v1.24.3
+MIT License (onnxruntime-license.txt).
+
+The build uses phonemizer.js by Xenova and eSpeak NG to prepare English
+pronunciations. No phonemizer executable is shipped to the browser.
+https://github.com/xenova/phonemizer.js
+https://github.com/espeak-ng/espeak-ng

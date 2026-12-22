@@ -10,3 +10,8 @@ tmp/
 
 # Imported Blender asset-building helpers.
 __pycache__/
+
+# Kokoro preview assets assembled by scripts/prepare-kokoro.mjs
+public/kokoro/*.bin
+public/kokoro/*.onnx
+public/kokoro/lines.json
