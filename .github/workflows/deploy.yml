@@ -16,6 +16,10 @@ concurrency:
   group: pages
   cancel-in-progress: false
 
+# Publish this tested codex/skeletal-snow revision alongside production.
+env:
+  SKELETAL_PREVIEW: fa1b0a2fa73aef8286c873fad1f148ac8b34d059
+
 jobs:
   build:
     permissions:
@@ -46,10 +50,39 @@ jobs:
       - run: node scripts/test-promotion.mjs dist
       - name: Record published revision
         run: git rev-parse HEAD > dist/revision.txt
+      - name: Check out the pinned skeletal Snow experiment separately
+        if: github.event_name != 'pull_request' && env.SKELETAL_PREVIEW != ''
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ env.SKELETAL_PREVIEW }}
+          path: skeletal-source
+          persist-credentials: false
+      - name: Validate and build the skeletal Snow preview
+        if: github.event_name != 'pull_request' && env.SKELETAL_PREVIEW != ''
+        working-directory: skeletal-source
+        env:
+          VITE_BASE_PATH: /vr-snow/preview/skeletal-snow/
+        run: |
+          npm ci
+          npm run test:walkable
+          npm run build
+          node scripts/test-web-app.mjs dist "$VITE_BASE_PATH"
+          node scripts/test-kokoro.mjs dist
+          node scripts/test-promotion.mjs dist
+          git rev-parse HEAD > dist/revision.txt
+      - name: Add preview under its own path
+        if: github.event_name != 'pull_request' && env.SKELETAL_PREVIEW != ''
+        run: |
+          test ! -e dist/preview/skeletal-snow
+          mkdir -p dist/preview
+          mv skeletal-source/dist dist/preview/skeletal-snow
+          test "$(cat dist/preview/skeletal-snow/revision.txt)" = "$SKELETAL_PREVIEW"
+          test "$(cat dist/revision.txt)" = "$(git rev-parse HEAD)"
+          node scripts/test-web-app.mjs dist /vr-snow/
       - name: Configure Pages
         if: github.event_name != 'pull_request'
         uses: actions/configure-pages@v5
-      - name: Upload production
+      - name: Upload production and preview
         if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v4
         with:
