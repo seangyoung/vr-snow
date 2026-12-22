@@ -1,10 +1,13 @@
-// Only phonetic tokens are prepared at build time. All audio is generated in the browser.
+// Keep model weights out of the public build. Existing content-addressed clips need no Python or network.
 import { createHash } from 'node:crypto';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, readdir, rename } from 'node:fs/promises';
 import { phonemize } from 'phonemizer';
 import { createServer } from 'vite';
+import { spawnSync } from 'node:child_process';
 
-const root = 'public/kokoro/';
+const root = 'tmp/kokoro-build/';
+const folder = 'public/kokoro/clips/';
+await mkdir(folder,{recursive:true});
 const revision = '1939ad2a8e416c0acfeecc08a694d14ef25f2231';
 const files = {
   'model-q8.onnx': 'fbae9257e1e05ffc727e951ef9b9c98418e6d79f1c9b6b13bd59f5c9028a1478',
@@ -29,45 +32,56 @@ async function prepare(name, expected) {
   if (digest(bytes) !== expected) throw Error('Checksum mismatch for ' + path);
   await writeFile(root + name, bytes);
 }
-await Promise.all(Object.entries(files).map(([name, sha]) => prepare(name, sha)));
+// Older preview checkouts may still contain ignored runtime assets.
+await mkdir(root,{recursive:true});
+const published = await readdir('public/kokoro/');
+for (const name of [...Object.keys(files),'lines.json']) {
+  if (published.includes(name)) await rename('public/kokoro/'+name,root+'legacy-'+name);
+}
 
 const vite = await createServer({configFile:false,server:{middlewareMode:true,hmr:false,watch:null},optimizeDeps:{noDiscovery:true}});
 const load = name => vite.ssrLoadModule('/src/' + name + '.ts');
-const {cast, samples, spokenText} = await load('audio/voicePreview');
+const {turn, samples, clipKey} = await load('audio/voicePreview');
 const {conversations} = await load('simulation/conversations');
 const {GameState} = await load('simulation/gameState');
 const {days} = await load('simulation/campaign');
 const {hypothesisDefinitions} = await load('simulation/content');
 const {surveyRoutes} = await load('simulation/fieldwork');
 await vite.close();
-const lines = new Set(Object.values(samples));
+const lines = new Map();
+function include(actor,text) {
+  const line = turn(actor,text);
+  if (!files[line.voice+'.bin'] || !line.rate) throw Error('Uncast '+actor);
+  lines.set(clipKey(line),line);
+}
+for (const [actor,text] of Object.entries(samples)) include(actor,text);
 const game = new GameState();
 // Include the text variants computed by the campaign as well as the authored beats.
 for (const conversation of conversations) {
   for (const beat of conversation.beats) {
-    if (!files[cast[beat.actorId ?? conversation.actorId] + '.bin']) throw Error('Uncast ' + conversation.id);
-    lines.add(beat.text);
+    const actor = beat.actorId ?? conversation.actorId;
+    include(actor,beat.text);
     game.conversations.view = () => ({id:conversation.id,beatId:beat.id,actorId:conversation.actorId,
       complete:!!beat.conclusion,text:beat.text,choices:beat.choices});
-    const include = () => lines.add(game.getConversationView().text);
+    const variant = () => include(actor,game.getConversationView().text);
     if (conversation.id === 'board-hearing') {
       for (const hypothesis of hypothesisDefinitions) {
         game.selectedHypothesisId = hypothesis.id;
-        include();
+        variant();
       }
     } else if (conversation.id === 'snow-progress') {
       for (const day of days) {
         game.day = day.day;
         for (let mask=0; mask < (1 << day.objectives.length)-1; mask++) {
           game.objectives = new Set(day.objectives.filter((_,i)=>mask & (1<<i)).map(item=>item.id));
-          include();
+          variant();
         }
       }
     } else if (['pump-sample','workhouse-sample'].includes(conversation.id)) {
       game.hasEvidence = game.hasWorkhouseSample = () => true;
       for (const count of [1,2]) {
         game.getWaterSampleObservations = () => Array(count);
-        include();
+        variant();
       }
     }
   }
@@ -75,10 +89,10 @@ for (const conversation of conversations) {
 game.activeSurvey='guided';
 for (const {id} of surveyRoutes) for (const phase of ['origin','compare','feedback','done']) {
   game.surveyProgress={routeId:id,phase};
-  lines.add(game.getFieldworkView().guided.text);
+  include('john-snow',game.getFieldworkView().guided.text);
 }
 
-const {model:{vocab}} = JSON.parse(await readFile(root+'tokenizer.json','utf8'));
+const {model:{vocab}} = JSON.parse(await readFile('scripts/kokoro-tokenizer.json','utf8'));
 async function tokens(sentence) {
   const parts=sentence.replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/\bDr\./g,'Doctor')
     .replace(/\bMr\./g,'Mister').replace(/\bSt\.(?= [A-Z])/g,'Saint')
@@ -93,12 +107,37 @@ async function tokens(sentence) {
   if (!ids.length || ids.length>510) throw Error('Unexpected Kokoro input length for '+sentence);
   return ids;
 }
-const result={};
-for (const line of lines) {
-  const text=spokenText(line);
+const manifest={};
+const missing=[];
+const existing=new Set(await readdir(folder));
+for (const [key,{voice,text,rate}] of lines) {
   const sentences=text.trim().split(/(?<!(?:Dr|Mr|Mrs|St)\.)(?<=[.!?])\s+/);
-  result[text]=[];
-  for (const sentence of sentences) result[text].push(await tokens(sentence));
+  const ids=[];
+  for (const sentence of sentences) ids.push(await tokens(sentence));
+  const hash=digest(JSON.stringify([revision,'opus-48-v1',key,ids])).slice(0,24);
+  const file=hash+'.ogg';
+  manifest[key]=file;
+  if (!existing.has(file)) missing.push({voice,rate,ids,file});
 }
-await writeFile(root+'lines.json',JSON.stringify(result));
-console.log('Prepared British English pronunciations for '+lines.size+' lines.');
+if (missing.length) {
+  await Promise.all(Object.entries(files).map(([name, sha]) => prepare(name, sha)));
+  const result=spawnSync(process.env.KOKORO_PYTHON || 'python3',['scripts/render-kokoro.py'],{
+    input:JSON.stringify(missing),stdio:['pipe','inherit','inherit'],
+  });
+  if (result.status!==0) throw result.error ?? Error('Could not render speech. Install scripts/kokoro-requirements.txt and set KOKORO_PYTHON.');
+}
+for (const file of Object.values(manifest)) {
+  const bytes=await readFile(folder+file);
+  if (!bytes.subarray(0,64).includes('OpusHead') || bytes.length<1000) throw Error('Invalid clip '+file);
+}
+// Retire old hashes only after all replacements are ready. Keep them outside the site.
+const target = 'src/audio/kokoro-clips.json';
+const previous = await readFile(target,'utf8').catch(() => '{}');
+const used = new Set(Object.values(manifest));
+for (const file of Object.values(JSON.parse(previous))) {
+  if (/^[a-f0-9]{24}\.ogg$/.test(file) && existing.has(file) && !used.has(file))
+    await rename(folder+file,root+file);
+}
+const json = JSON.stringify(manifest,null,2)+'\n';
+if (previous !== json) await writeFile(target,json);
+console.log('Verified '+lines.size+' Kokoro clips, '+missing.length+' newly rendered.');

@@ -11,7 +11,8 @@ tmp/
 # Imported Blender asset-building helpers.
 __pycache__/
 
-# Kokoro preview assets assembled by scripts/prepare-kokoro.mjs
+# Ignore interrupted renders and obsolete runtime model downloads.
+public/kokoro/clips/*.part
 public/kokoro/*.bin
 public/kokoro/*.onnx
 public/kokoro/lines.json

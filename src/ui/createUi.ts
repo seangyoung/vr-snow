@@ -252,9 +252,6 @@ export function createUi(root: HTMLDivElement, gameState: GameState): PrototypeU
       return;
     }
     if(action==="sound") {overlayMode=overlayMode==="sound"?"none":"sound";render();return;}
-    if (action==="voice-kokoro" || action==="voice-flite") {
-      soundControls?.changeVoice(action==="voice-kokoro"?"Kokoro":"Flite");render();return;
-    }
     if (action==="sample-snow" || action==="sample-survivor") {
       soundControls?.sampleVoice(action==="sample-snow"?"john-snow":"survivor");return;
     }
@@ -535,10 +532,8 @@ function renderDialoguePanel(dialogue: DialogueNode, gameState: GameState, sound
   const settings=sound?.getSettings();
   const speaking=!!settings?.dialogue;
   const label=speaking?"Mute dialogue":"Read dialogue aloud";
-  const other=sound?.engine==="Kokoro"?"Flite":"Kokoro";
-  const compare=sound?.engine && speaking ? `<button class="voice-switch" data-action="voice-${other.toLowerCase()}" title="Replay with ${other}" aria-label="Replay with ${other}" data-voice-label>${sound.voiceLabel}</button>` : "";
   const speechButton=sound?.speechSupported && !settings?.muted
-    ? `${compare}<button class="icon-button dialogue-audio" data-action="toggle-dialogue" aria-label="${label}" title="${label}"><i data-lucide="${speaking?'volume-2':'volume-x'}"></i></button>` : "";
+    ? `<button class="icon-button dialogue-audio" data-action="toggle-dialogue" aria-label="${label}" title="${label}"><i data-lucide="${speaking?'volume-2':'volume-x'}"></i></button>` : "";
   const survey=gameState.getFieldworkView();
   if(survey?.guided) {
     const guide=survey.guided;
@@ -1228,11 +1223,8 @@ function renderSoundPanel(controls?: SoundControls): string {
     <div class="panel-header"><div><span>Preferences</span><strong>Sound</strong></div>
       <button class="icon-button" data-action="close" aria-label="Close sound settings"><i data-lucide="x"></i></button></div>
     <div class="panel-body sound-settings">
-      ${controls?.engine ? `<div class="voice-preview">
-        <div class="sound-level"><span>Voice preview · <strong data-voice-label>${controls.voiceLabel}</strong></span>
-        ${(["Kokoro","Flite"] as const).map(engine=>`<button class="secondary-action" data-action="voice-${engine.toLowerCase()}" aria-pressed="${engine===controls.engine}">${engine}</button>`).join("")}</div>
-        <p>Kokoro downloads about 105 MB on first use. Flite* means Kokoro could not play and Flite took over.</p>
-        ${settings.muted||!settings.dialogue?"":`<div class="sound-level"><button class="secondary-action" data-action="sample-snow">Hear Snow</button><button class="secondary-action" data-action="sample-survivor">Hear survivor</button></div>`}
+      ${controls?.speechSupported && !settings.muted && settings.dialogue ? `<div class="voice-preview">
+        <div class="sound-level"><button class="secondary-action" data-action="sample-snow">Hear Snow</button><button class="secondary-action" data-action="sample-survivor">Hear survivor</button></div>
       </div>`:""}
       <button class="secondary-action" data-action="toggle-sound" aria-pressed="${settings.muted}">${settings.muted?"Unmute sound":"Mute sound"}</button>
       ${(Object.keys(soundChannels) as SoundChannel[]).filter(channel=>channel!=="dialogue" || controls?.speechSupported).map(channel=>`<div class="sound-level"><span>${soundChannels[channel]}: <strong>${Math.round(settings[channel]*100)}%</strong></span>

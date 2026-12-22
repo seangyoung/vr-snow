@@ -12,10 +12,22 @@ export const cast = {
 } as const satisfies Record<ActorId, string>;
 
 export type Voice = typeof cast[ActorId];
-export type Engine = "Kokoro" | "Flite";
 export type Turn = { voice: Voice; text: string; rate: number };
-export type Request = Turn & { id: number; index: number };
-export type Result = { id: number; samples: Float32Array; last: boolean } | { id: number; error: string };
+const rates: Record<ActorId, number> = {
+  "john-snow": .95, survey: .95, whitehead: 1.04, registrar: 1.02, steward: .93,
+  "brewery-owner": 1.03, "water-householder": 1.01, "away-householder": .90,
+  "resident-west": 1.06, "resident-east": .94, porter: .99, messenger: 1.08,
+  "board-chair": .91, "board-tradesman": 1.05, "board-guardian": .97,
+  survivor: .91, seamstress: 1.04, laundress: .96, "factory-worker": 1.01,
+  pump: .98, "workhouse-pump": .98,
+};
+
+export function turn(actor: ActorId, text: string): Turn {
+  return {voice:cast[actor],text:spokenText(text),rate:rates[actor]};
+}
+
+export const clipKey = ({voice,rate,text}: Turn) => JSON.stringify([voice,rate,text]);
+
 export const samples = {
   "john-snow": "I suspect the Cholera is water-borne. Will you help me find its source?",
   survivor: "Sometimes he brought back a jug from the Broad Street pump. We liked it, and he was coming this way anyway.",

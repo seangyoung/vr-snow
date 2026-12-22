@@ -1957,19 +1957,5 @@ button:focus-visible, [role="dialog"]:focus-visible {
 }
 .vr-start-entry .vr-entry-button:focus-visible { outline: 3px solid #fff4d4 !important; outline-offset: 4px; }
 
-.voice-switch, .voice-preview [aria-pressed="true"] {
-  border: 1px solid #d5b875;
-  background: #443925;
-  color: #ffebbf;
-  border-radius: 7px;
-}
-.voice-switch { margin-left: auto; padding: 6px 10px; font: inherit; cursor: pointer; }
-.voice-switch:hover { background: #605033; }
-.voice-switch + .dialogue-audio { margin-left: 0; }
 .voice-preview { border-bottom: 1px solid var(--line); padding-bottom: 1rem; }
 .voice-preview .sound-level { flex-wrap: wrap; }
-.voice-preview p { margin: .65rem 0; font-size: .9rem; }
-@media (max-width: 500px) {
-  .conversation-panel .dialogue-header { gap: 6px; }
-  .voice-switch { font-size: .85rem; padding: 6px; }
-}

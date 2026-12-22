@@ -49,7 +49,6 @@ type VrButtonAction =
   | { type: "sound-level"; channel: SoundChannel; delta: number }
   | { type: "sound-mute" }
   | { type: "toggle-dialogue" }
-  | { type: "change-voice"; engine: "Kokoro" | "Flite" }
   | { type: "sample-voice"; actor: "john-snow" | "survivor" }
   | { type: "haptics-toggle" }
   | { type: "height-adjust"; delta: number }
@@ -1643,9 +1642,6 @@ export class BroadStreetScene {
       case "sound-mute":
         this.sound?.toggleMuted();
         break;
-      case "change-voice":
-        this.sound?.changeVoice(action.engine);
-        break;
       case "sample-voice":
         this.sound?.sampleVoice(action.actor);
         break;
@@ -1834,16 +1830,9 @@ export class BroadStreetScene {
     return "Trigger selects. Grip grabs objects; stick click opens the menu. Right stick turns.";
   }
 
-  refreshVoiceLabel(): void {
-    if (this.vrPanelVisible) this.markVrPanelDirty();
-  }
-
   private addDialogueAudioButton(y: number): void {
     if(!this.sound?.speechSupported)return;
     const settings=this.sound.getSettings();
-    if(this.sound.engine && !settings.muted && settings.dialogue)
-      this.addVrPanelButton(this.sound.voiceLabel,.44,y,.68,.2,
-        {type:"change-voice",engine:this.sound.engine==="Kokoro"?"Flite":"Kokoro"});
     if(!settings.muted)this.addVrIconButton(settings.dialogue ? "voice" : "quiet",.96,y,.20,{type:"toggle-dialogue"});
   }
 
@@ -1891,7 +1880,7 @@ export class BroadStreetScene {
     if(survey?.guided){
       const guide=survey.guided;
       this.vrSurfaceHeight=2.5;
-      this.addVrText(guide.progress,-.6,1.05,1.33,.17,{fontSize:24,color:'#f1d79c'});
+      this.addVrText(guide.progress,-.24,1.05,2.08,.13,{fontSize:24,color:'#f1d79c'});
       this.addDialogueAudioButton(1.05);
       this.addVrIconButton('x',1.22,1.05,.2,{type:'close-dialogue'});
       this.addVrText(guide.title,0,.81,2.5,.20,{fontSize:30});
@@ -1906,7 +1895,7 @@ export class BroadStreetScene {
       this.placeVrPanelInFront();
     if(conversation?.map) {
       this.vrSurfaceHeight=2.35;
-      this.addVrText('Day 1 review · John Snow',-.6,.97,1.33,.17,{fontSize:30,color:'#f1d79c'});
+      this.addVrText('Day 1 review · John Snow',-.24,.97,2.08,.15,{fontSize:30,color:'#f1d79c'});
       this.addDialogueAudioButton(.97);
       this.addVrIconButton('x',1.22,.97,.2,{type:'close-dialogue'});
       this.addVrMap(.66,.14,1.25,1.25,true,conversation.map==='deaths');
@@ -1920,7 +1909,7 @@ export class BroadStreetScene {
     }
     if (conversation) {
       this.vrSurfaceHeight = 1.32;
-      this.addVrText(conversation.speaker, -.6, .48, 1.33, .18, { fontSize: 30, color: "#f1d79c", weight: "700" });
+      this.addVrText(conversation.speaker, -.24, .48, 2.08, .14, { fontSize: 34, color: "#f1d79c", weight: "700" });
       this.addDialogueAudioButton(.48);
       this.addVrIconButton("x", 1.22, .48, .2, {type:"close-dialogue"});
       this.addVrText(conversation.text, 0, .17, 2.46, .40, {fontSize:30, color:"#e7ece8"});
@@ -2052,17 +2041,12 @@ export class BroadStreetScene {
   private buildVrSoundPanel(): void {
     const settings=this.sound?.getSettings()??{muted:true,ambience:0,effects:0,dialogue:0};
     this.addVrPanelButton(settings.muted?"Unmute sound":"Mute sound",0,.55,1.3,.20,{type:"sound-mute"});
-    const engine=this.sound?.engine;
-    if (engine) {
-      this.addVrPanelButton("Kokoro",-.62,.30,1.14,.20,{type:"change-voice",engine:"Kokoro"},{active:engine==="Kokoro"});
-      this.addVrPanelButton("Flite",.62,.30,1.14,.20,{type:"change-voice",engine:"Flite"},{active:engine==="Flite"});
-      if (!settings.muted && settings.dialogue) {
-        this.addVrPanelButton("Hear Snow",-.62,.055,1.14,.20,{type:"sample-voice",actor:"john-snow"});
-        this.addVrPanelButton("Hear survivor",.62,.055,1.14,.20,{type:"sample-voice",actor:"survivor"});
-      }
+    if (this.sound?.speechSupported && !settings.muted && settings.dialogue) {
+      this.addVrPanelButton("Hear Snow",-.62,.26,1.14,.20,{type:"sample-voice",actor:"john-snow"});
+      this.addVrPanelButton("Hear survivor",.62,.26,1.14,.20,{type:"sample-voice",actor:"survivor"});
     }
     (Object.keys(soundChannels) as SoundChannel[]).forEach((channel,index)=>{
-      const y=-.19-index*.226;
+      const y=-.035-index*.27;
       if(channel==="dialogue" && !this.sound?.speechSupported){
         this.addVrText("Spoken dialogue unavailable",0,y,2.4,.16,{fontSize:28});return;
       }
@@ -2070,8 +2054,6 @@ export class BroadStreetScene {
       this.addVrPanelButton("−",-.96,y,.28,.20,{type:"sound-level",channel,delta:-.1});
       this.addVrPanelButton("+",.96,y,.28,.20,{type:"sound-level",channel,delta:.1});
     });
-    const label=this.sound?.voiceLabel;
-    this.addVrText(label==="Flite*"?"Kokoro unavailable · Playing Flite":label==="Loading…"?"Loading Kokoro · First use about 105 MB":label==="Preparing…"?"Preparing speech…":"Choose a voice engine to compare the samples.",0,-.865,2.55,.15,{fontSize:24,color:"#b9c9c4"});
   }
 
   private buildVrHomePanel(): void {

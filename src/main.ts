@@ -24,10 +24,6 @@ const ui = createUi(app, gameState);
 const scene = new BroadStreetScene(canvas, gameState);
 ui.setVrEntryControl(scene.getVrEntryControl());
 const sound = new Soundscape();
-sound.enableVoicePreview(() => {
-  scene.refreshVoiceLabel();
-  for (const label of app.querySelectorAll("[data-voice-label]")) label.textContent = sound.voiceLabel;
-});
 ui.onEndDay=()=>scene.endDay();
 scene.onDayTransitionComplete=()=>ui.render();
 scene.setSoundscape(sound);

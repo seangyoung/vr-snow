@@ -1,5 +1,5 @@
 import type { ConversationDefinition } from "../simulation/conversations";
-import type { Engine, samples } from "./voicePreview";
+import type { samples } from "./voicePreview";
 import { ambienceProfiles, clipGroups, type AmbientEvent, type ClipGroup, type SoundPoint } from "./ambience";
 import { DialogueSpeech } from "./DialogueSpeech";
 import type { GameState } from "../simulation/gameState";
@@ -15,13 +15,9 @@ export interface SoundControls {
   readonly speechSupported: boolean;
   toggleDialogue(): void;
   showDialogue(game?: GameState, soundPanel?: boolean): void;
-  readonly engine?: Engine;
-  readonly voiceLabel: string;
-  changeVoice(engine: Engine): void;
   sampleVoice(actor: keyof typeof samples): void;
 }
 const storageKey="vr-snow-sound-v1:kokoro-preview";
-const voiceKey="vr-snow-voice:kokoro-preview";
 export const defaultSoundSettings: SoundSettings={muted:false,ambience:.2,effects:.35,dialogue:.8};
 export function sanitizeSoundSettings(value: unknown): SoundSettings {
   const raw=(value && typeof value==="object"?value:{}) as Partial<SoundSettings>;
@@ -91,24 +87,10 @@ export class Soundscape implements SoundControls {
   }
   getSettings(): SoundSettings {return {...this.settings};}
   get speechSupported(): boolean {return this.speech.supported;}
-  engine?: Engine;
   private sampling = false;
-  get voiceLabel(): string { return this.speech.voiceLabel; }
-  enableVoicePreview(onChange: () => void): void {
-    this.engine = "Kokoro";
-    try { if (localStorage.getItem(voiceKey)==="Flite") this.engine = "Flite"; } catch { /* private browsing */ }
-    this.speech.select(this.engine);
-    this.speech.kokoro.onChange = onChange;
-  }
   prepareOpening(intro: ConversationDefinition): void {
     if (!this.settings.muted && this.settings.dialogue && !this.hidden && !this.disposed)
       this.speech.prepareOpening(intro);
-  }
-  changeVoice(engine: Engine): void {
-    this.speech.select(engine);
-    this.engine = engine;
-    this.sampling = false;
-    try { localStorage.setItem(voiceKey,engine); } catch { /* keep for session */ }
   }
   sampleVoice(actor: keyof typeof samples): void {
     if (this.hidden || this.disposed || this.settings.muted || !this.settings.dialogue) return;
