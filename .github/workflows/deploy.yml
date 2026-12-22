@@ -19,7 +19,7 @@ concurrency:
 # Publish only this reviewed codex/kokoro-preview revision alongside main.
 # Update the pin to replace the experiment, or remove it to retire the preview.
 env:
-  KOKORO_PREVIEW: fc28f598eb9e4fad19eb9f022049027adc7fe002
+  KOKORO_PREVIEW: 75c3b7c2741c25afcacb1d0429eb9d4d4d8d44de
 
 jobs:
   build:
@@ -67,8 +67,7 @@ jobs:
           npm run test:walkable
           npm run build
           node scripts/test-web-app.mjs dist "$VITE_BASE_PATH"
-          test -s dist/kokoro/model-q8.onnx
-          test -s dist/kokoro/lines.json
+          node scripts/test-kokoro.mjs dist
           git rev-parse HEAD > dist/revision.txt
       - name: Add preview under its own path
         if: github.event_name != 'pull_request' && env.KOKORO_PREVIEW != ''
