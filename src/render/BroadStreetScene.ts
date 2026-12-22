@@ -49,6 +49,7 @@ type VrButtonAction =
   | { type: "sound-level"; channel: SoundChannel; delta: number }
   | { type: "sound-mute" }
   | { type: "toggle-dialogue" }
+  | { type: "sample-voice"; actor: "john-snow" | "survivor" }
   | { type: "haptics-toggle" }
   | { type: "height-adjust"; delta: number }
   | { type: "height-toggle" }
@@ -1641,6 +1642,9 @@ export class BroadStreetScene {
       case "sound-mute":
         this.sound?.toggleMuted();
         break;
+      case "sample-voice":
+        this.sound?.sampleVoice(action.actor);
+        break;
       case "toggle-dialogue":
         this.sound?.toggleDialogue();
         break;
@@ -1845,7 +1849,7 @@ export class BroadStreetScene {
 
     if(this.vrPanelMode==='map' && !this.gameState.canUseMap())this.vrPanelMode='home';
     const dialogueVisible=this.vrPanelMode==="home" && !this.gameState.startupOpen && !this.gameState.dayIntroOpen && !this.dayTransition?.active;
-    this.sound?.showDialogue(dialogueVisible ? this.gameState : undefined);
+    this.sound?.showDialogue(dialogueVisible ? this.gameState : undefined, this.vrPanelMode==="sound");
     const currentLocation = this.gameState.getCurrentLocation();
     this.vrSurfaceHeight=vrPanelHeight;
     if(this.gameState.startupOpen || this.gameState.dayIntroOpen) {
@@ -2036,10 +2040,13 @@ export class BroadStreetScene {
 
   private buildVrSoundPanel(): void {
     const settings=this.sound?.getSettings()??{muted:true,ambience:0,effects:0,dialogue:0};
-    this.addVrText("Sound",0,.53,2.2,.15,{fontSize:38,color:"#f1d79c"});
-    this.addVrPanelButton(settings.muted?"Unmute sound":"Mute sound",0,.27,1.3,.22,{type:"sound-mute"});
+    this.addVrPanelButton(settings.muted?"Unmute sound":"Mute sound",0,.55,1.3,.20,{type:"sound-mute"});
+    if (this.sound?.speechSupported && !settings.muted && settings.dialogue) {
+      this.addVrPanelButton("Hear Snow",-.62,.26,1.14,.20,{type:"sample-voice",actor:"john-snow"});
+      this.addVrPanelButton("Hear survivor",.62,.26,1.14,.20,{type:"sample-voice",actor:"survivor"});
+    }
     (Object.keys(soundChannels) as SoundChannel[]).forEach((channel,index)=>{
-      const y=-.03-index*.27;
+      const y=-.035-index*.27;
       if(channel==="dialogue" && !this.sound?.speechSupported){
         this.addVrText("Spoken dialogue unavailable",0,y,2.4,.16,{fontSize:28});return;
       }
@@ -2047,7 +2054,6 @@ export class BroadStreetScene {
       this.addVrPanelButton("−",-.96,y,.28,.20,{type:"sound-level",channel,delta:-.1});
       this.addVrPanelButton("+",.96,y,.28,.20,{type:"sound-level",channel,delta:.1});
     });
-    this.addVrText("All clues and actions remain available visually.",0,-.84,2.4,.15,{fontSize:25,color:"#b9c9c4"});
   }
 
   private buildVrHomePanel(): void {

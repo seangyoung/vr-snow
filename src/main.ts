@@ -1,4 +1,5 @@
 import "./styles.css";
+import { conversations } from "./simulation/conversations";
 import { Soundscape } from "./audio/Soundscape";
 import { GameState } from "./simulation/gameState";
 import { createUi } from "./ui/createUi";
@@ -74,6 +75,10 @@ gameState.onChange(() => {
   evidenceCount=nextCount;
   ui.render();
   const currentLocationId = gameState.getCurrentLocation().id;
+  if (!gameState.startupOpen && gameState.dayIntroOpen) {
+    const id=gameState.day===1 ? "snow-introduction" : "snow-day-"+gameState.day;
+    sound.prepareOpening(conversations.find(item=>item.id===id)!);
+  }
   if (currentLocationId !== lastLocationId || lastFieldworkTravel !== gameState.fieldworkTravelRevision) {
     lastFieldworkTravel = gameState.fieldworkTravelRevision;
     lastLocationId = currentLocationId;

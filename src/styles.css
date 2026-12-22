@@ -1956,3 +1956,6 @@ button:focus-visible, [role="dialog"]:focus-visible {
   opacity: 1 !important;
 }
 .vr-start-entry .vr-entry-button:focus-visible { outline: 3px solid #fff4d4 !important; outline-offset: 4px; }
+
+.voice-preview { border-bottom: 1px solid var(--line); padding-bottom: 1rem; }
+.voice-preview .sound-level { flex-wrap: wrap; }

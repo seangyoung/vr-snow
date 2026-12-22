@@ -8,13 +8,14 @@ import * as THREE from "three";
 
 // Compile into the ignored dependency cache; no additional test dependency.
 const output = resolve("node_modules/.cache/walkable-tests");
-for (const name of ["walkable/InteractionFeedback", "walkable/PropTargeting", "render/PanelDepthLayers", "render/DayTransition", "walkable/StreetBoundary", "walkable/ControllerVisuals", "walkable/ObjectInspection", "walkable/InteractionIdleHint", "simulation/streetPopulation", "walkable/WorkhousePump", "simulation/campaign", "simulation/campaignConversations", "simulation/fieldwork", "simulation/waterSamples", "walkable/AdditionalHousehold", "walkable/PumpSurveyStop", "walkable/BoardRoom", "simulation/conversations", "walkable/CharacterIdle", "walkable/InspectableProps", "walkable/PumpAction", "ui/createUi", "ui/DesktopKeyboard", "ui/OutsidePanelDismiss", "render/BroadStreetScene", "walkable/WalkableArea", "walkable/SnowOffice", "walkable/SnowCharacter", "walkable/SceneCharacters", "walkable/StreetNewspaper", "audio/Soundscape", "audio/DialogueSpeech", "audio/LocalSpeech", "audio/flite", "audio/ambience", "walkable/FurnishedRoom", "walkable/BakedRoomLighting", "walkable/RegistrarRoom", "walkable/HouseholdRoom", "walkable/WorkhouseCourtyard", "walkable/ManufactoryRoom", "walkable/BreweryRoom", "walkable/DesktopMovement", "walkable/locomotion", "walkable/VrInput", "walkable/PumpCourtyard", "walkable/WorldTravelTargets", "walkable/TravelRoutes", "simulation/gameState", "simulation/content", "simulation/types"]) {
+for (const name of ["walkable/InteractionFeedback", "walkable/PropTargeting", "render/PanelDepthLayers", "render/DayTransition", "walkable/StreetBoundary", "walkable/ControllerVisuals", "walkable/ObjectInspection", "walkable/InteractionIdleHint", "simulation/streetPopulation", "walkable/WorkhousePump", "simulation/campaign", "simulation/campaignConversations", "simulation/fieldwork", "simulation/waterSamples", "walkable/AdditionalHousehold", "walkable/PumpSurveyStop", "walkable/BoardRoom", "simulation/conversations", "walkable/CharacterIdle", "walkable/InspectableProps", "walkable/PumpAction", "ui/createUi", "ui/DesktopKeyboard", "ui/OutsidePanelDismiss", "render/BroadStreetScene", "walkable/WalkableArea", "walkable/SnowOffice", "walkable/SnowCharacter", "walkable/SceneCharacters", "walkable/StreetNewspaper", "audio/Soundscape", "audio/DialogueSpeech", "audio/KokoroSpeech", "audio/voicePreview", "audio/ambience", "walkable/FurnishedRoom", "walkable/BakedRoomLighting", "walkable/RegistrarRoom", "walkable/HouseholdRoom", "walkable/WorkhouseCourtyard", "walkable/ManufactoryRoom", "walkable/BreweryRoom", "walkable/DesktopMovement", "walkable/locomotion", "walkable/VrInput", "walkable/PumpCourtyard", "walkable/WorldTravelTargets", "walkable/TravelRoutes", "simulation/gameState", "simulation/content", "simulation/types"]) {
   const source = await readFile(`src/${name}.ts`, "utf8");
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText
     .replace(/from (["'])(\.\.?\/[^"'.]+)\1/g, 'from "$2.js"');
   await mkdir(resolve(output, name, ".."), { recursive: true });
   await writeFile(resolve(output, `${name}.js`), compiled);
 }
+await copyFile("src/audio/kokoro-clips.json", resolve(output,"audio/kokoro-clips.json"));
 await copyFile("src/simulation/route-data.json", resolve(output, "simulation/route-data.json"));
 for (const name of ["manufactory-layout", "portable-props", "household-routines-layout", "household-away-layout", "board-layout", "controller-buttons", "scene-characters", "office-layout", "registrar-layout", "household-layout", "workhouse-layout", "brewery-layout"]) await copyFile(`src/walkable/${name}.json`, resolve(output, `walkable/${name}.json`));
 await writeFile(resolve(output, "package.json"), '{"type":"module"}');
@@ -3822,41 +3823,122 @@ test('map-table distances use rounded yards on both journeys while metric saves 
 });
 
 const {DialogueSpeech}=await load("audio/DialogueSpeech");
+const {KokoroSpeech}=await load("audio/KokoroSpeech");
+const {cast,clipKey,turn,samples}=await load("audio/voicePreview");
+const clips=JSON.parse(await readFile("src/audio/kokoro-clips.json","utf8"));
+function clipFor(actor,text){
+  const file=clips[clipKey(turn(actor,text))];
+  assert.ok(file,actor+' has no audio for '+text);
+  return file;
+}
+
+test('every authored line and sound sample is voiced, with distinct Board and female voices',()=>{
+  for(const definition of conversations)for(const beat of definition.beats)
+    clipFor(beat.actorId??definition.actorId,beat.text);
+  for(const [actor,text] of Object.entries(samples))clipFor(actor,text);
+  for(const group of [['john-snow','board-chair','board-tradesman','board-guardian'],['survivor','seamstress','laundress','factory-worker']]){
+    const voices=group.map(actor=>cast[actor]);
+    assert.equal(new Set(voices).size,4);
+    for(const voice of voices)assert.ok(voice.startsWith(group.includes('survivor')?'bf_':'bm_'));
+  }
+});
+
 function speechFixture() {
   const requests=[],cancellations=[];
-  const names=['Grandpa (English (United Kingdom))','Daniel','Serena','George'];
-  const voices=names.map(name=>({name,localService:true,lang:'en-GB'}));
+  let active;
   const speech=new DialogueSpeech({
-    getVoices:()=>voices,
-    speak:u=>requests.push(u),
-    cancel:()=>cancellations.push(requests.at(-1)),
-  },text=>({text}));
+    supported:true,
+    speak(line,volume,replies){
+      if(active)cancellations.push(active);
+      assert.ok(clips[clipKey(line)],line.text);
+      for(const reply of replies)assert.ok(clips[clipKey(reply)],reply.text);
+      active={...line,volume};requests.push(active);
+    },
+    stop(){if(active)cancellations.push(active);active=undefined;},
+    dispose(){this.stop();}
+  });
   const sound=new Soundscape(undefined,undefined,undefined,speech);
   return {requests,cancellations,sound};
 }
 
-test('speech follows only the active line, rejects stale callbacks and never advances the conversation',()=>{
-  const {requests,cancellations,sound}=speechFixture(), game=new GameState();
+const settleSpeech=()=>new Promise(resolve=>setImmediate(resolve));
+function clipPlayer(decode){
+  const context=fakeAudioContext(),urls=[];
+  context.decodeAudioData=decode??(async url=>({url}));
+  const speech=new DialogueSpeech(new KokoroSpeech(async url=>{
+    urls.push(url);
+    return {ok:true,arrayBuffer:async()=>url};
+  }));
+  speech.connect(context,context.destination);
+  return {speech,urls,sources:context.sources};
+}
+
+test('each briefing warms silently and choosing a ready reply interrupts playback without reloading',async()=>{
+  for(const id of ['snow-introduction','snow-day-2','snow-day-3']){
+    const {speech,urls,sources}=clipPlayer();
+    const intro=conversations.find(item=>item.id===id);
+    const first=intro.beats.find(item=>item.id===intro.start);
+    speech.prepareOpening(intro);
+    await settleSpeech();
+    assert.equal(sources.length,0);
+    assert.equal(urls.length,new Set([first.id,...first.choices.map(choice=>choice.next)]).size);
+    const game=new GameState();
+    game.conversations.open(id);
+    const before=game.serializeSave();
+    speech.show(game,.8);speech.show(game,.8);
+    await settleSpeech();
+    assert.equal(sources.length,1);
+    assert.equal(game.serializeSave(),before);
+    const view=game.getConversationView();
+    game.chooseConversation(view.beatId,view.choices[0].id);
+    speech.show(game,.8);
+    assert.ok(sources[0].stopped);
+    await settleSpeech();
+    assert.equal(sources.length,2);
+    const reply=game.getConversationView();
+    assert.ok(sources[1].buffer.url.endsWith(clipFor(reply.actorId,reply.text)));
+    assert.equal(urls.filter(url=>url===sources[1].buffer.url).length,1);
+    speech.show(undefined,.8);
+    assert.ok(sources[1].stopped);
+    speech.dispose();
+  }
+});
+
+test('in-flight replies are reused and stale decodes cannot play after a choice or dismissal',async()=>{
+  const pending=[];
+  const {speech,sources,urls}=clipPlayer(url=>new Promise(resolve=>pending.push(()=>resolve({url}))));
+  const game=new GameState();
   game.dismissDayIntroduction();game.inspectHotspot('john-snow');
-  sound.showDialogue(game);sound.showDialogue(game);
-  assert.equal(requests.length,1);assert.equal(requests[0].voice.name,'Daniel');
-  assert.match(requests[0].text,/71 cholera deaths/);
-  game.chooseConversation('opening','begin');sound.showDialogue(game);
-  assert.deepEqual(cancellations,[requests[0]]);
-  requests[0].onend();assert.equal(requests.length,2);
-  const turn=game.getConversationView();
-  requests[1].onend();requests[2].onend();sound.showDialogue(game);
-  assert.equal(requests.slice(1).map(r=>r.text).join(' '),turn.text);
-  assert.equal(requests.length,3);assert.deepEqual(game.getConversationView(),turn);
-  game.chooseConversation('records','people');sound.showDialogue(game);
-  game.closeDialogue();sound.showDialogue(game);requests.at(-1).onend();
-  assert.equal(requests.length,4);assert.equal(cancellations.length,2);
+  speech.show(game,.8);await settleSpeech();
+  assert.equal(urls.length,4);
+  game.chooseConversation('opening','begin');speech.show(game,.8);
+  await settleSpeech();
+  pending[0]();pending[1]();await settleSpeech();
+  assert.equal(sources.length,1);assert.equal(sources[0].buffer.url,urls[1]);
+  speech.sample('survivor',.7);await settleSpeech();
+  speech.show(undefined,.7);
+  pending.forEach(done=>done());await settleSpeech();
+  assert.equal(sources.length,1);assert.ok(sources[0].stopped);
+});
+
+test('a failed preload can retry and a failed sample does not silence the next one',async()=>{
+  let count=0;
+  const {speech,sources}=clipPlayer(async url=>{
+    if(++count<=2) throw Error('failed decode');
+    return {url};
+  });
+  speech.kokoro.prepare([turn('survivor',samples.survivor)]);
+  await settleSpeech();
+  speech.sample('john-snow',.8);await settleSpeech();
+  assert.equal(sources.length,0);
+  speech.sample('survivor',.8);await settleSpeech();
+  assert.ok(sources[0].buffer.url.endsWith(clipFor('survivor',samples.survivor)));
 });
 
 test('speech respects both visibility sources, global mute and saved dialogue level independently of effects',()=>{
   const {requests,cancellations,sound}=speechFixture(),game=fieldGame();
   game.inspectHotspot('seamstress');sound.setLevel('dialogue',.4);sound.showDialogue(game);
-  assert.equal(requests[0].voice.name,'Serena');assert.equal(requests[0].volume,.4);
+  assert.equal(requests[0].voice,cast.seamstress);assert.equal(requests[0].volume,.4);
   sound.toggleDialogue();sound.showDialogue(game);assert.equal(cancellations.length,1);
   assert.equal(sound.getSettings().effects,.35);assert.equal(requests.length,1);
   sound.toggleDialogue();sound.showDialogue(game);assert.equal(requests[1].volume,.4);
@@ -3864,7 +3946,7 @@ test('speech respects both visibility sources, global mute and saved dialogue le
   assert.equal(requests.length,2);assert.equal(cancellations.length,2);
   sound.setHidden(false,'xr');sound.showDialogue(game);sound.toggleMuted();sound.showDialogue(game);
   assert.equal(requests.length,3);assert.equal(cancellations.length,3);
-  sound.toggleMuted();sound.showDialogue(game);sound.dispose();requests.at(-1).onend();
+  sound.toggleMuted();sound.showDialogue(game);sound.dispose();
   assert.equal(requests.length,4);assert.equal(cancellations.length,4);
 });
 
@@ -3894,119 +3976,74 @@ test('VR panel reads the actual Board speaker and response, with independent spe
   while(game.getConversationView().beatId!=='snow-response'){
     const turn=game.getConversationView();game.chooseConversation(turn.beatId,turn.choices[0].id);scene.rebuildVrPanel();
   }
-  assert.equal(requests.at(-1).text,'I cannot agree.');
-  assert.equal(requests.at(-1).voice.name,'Daniel');
+  assert.match(requests.at(-1).text,/^I cannot agree\./);
+  assert.equal(requests.at(-1).voice,cast['john-snow']);
   scene.vrPanelMode='sound';scene.rebuildVrPanel();
   assert.equal(cancellations.at(-1),requests.at(-1));
 });
 
-test('an unavailable or failing speech engine never blocks a turn',()=>{
-  const game=fieldGame();game.inspectHotspot('whitehead');
-  const speech=new DialogueSpeech({getVoices(){throw Error('no voices');},speak(){throw Error('offline');}},text=>({text}));
-  const original=game.getConversationView();
-  speech.show(game,.8);speech.stop();new DialogueSpeech().show(game,.8);
-  assert.deepEqual(game.getConversationView(),original);
-});
-
-function castWith(voices){
-  const cast=new Map();
-  let actorId;
-  const speech=new DialogueSpeech({getVoices:()=>voices,speak:u=>cast.set(actorId,u),cancel(){}},text=>({text}));
-  for(actorId of new Set(conversations.flatMap(c=>c.beats.map(b=>b.actorId??c.actorId)))) {
-    speech.show({getConversationView:()=>({actorId,beatId:'line',id:'test',text:'Good morning.'})},.8);
-  }
-  return cast;
-}
-
-test('UK voice casting separates the Board, keeps Snow consistent, and uses British female voices for all four women',()=>{
-  const voices=['Daniel','Eddy','Flo','Reed','Rocko','Sandy','Shelley','Grandma','Grandpa','Bubbles']
-    .map(name=>({name:name+' (English (United Kingdom))',localService:true,lang:'en-GB'}));
-  voices.push({name:'Samantha',lang:'en-US',default:true,localService:true});
-  const cast=castWith(voices), reversed=castWith([...voices].reverse());
-  const women=['survivor','factory-worker','seamstress','laundress'];
-  for(const [actor,u] of cast) {
-    assert.equal(u.lang,'en-GB');
-    assert.match(u.voice.name,women.includes(actor)?/^(Flo|Sandy|Shelley) /:/^(Daniel|Eddy|Reed|Rocko) /,actor);
-    assert.equal(u.voice.name,reversed.get(actor).voice.name);
-  }
-  const distinct=actors=>new Set(actors.map(actor=>cast.get(actor).voice.name)).size;
-  assert.equal(distinct(women),3);
-  assert.equal(distinct(['john-snow','board-chair','board-guardian','board-tradesman']),4);
-  assert.equal(distinct(['john-snow','whitehead']),2);
-});
-
-test('sparse voice lists preserve distinct deliveries and prefer a known match over an unrelated British voice',()=>{
-  const single=castWith([{name:'English',lang:'en-GB',localService:true}]);
-  const people=[...single].filter(([id])=>!id.includes('pump'));
-  assert.equal(new Set(people.map(([,u])=>u.rate+'-'+u.pitch)).size,people.length);
-  const cast=castWith([{name:'Daniel',lang:'en-GB',localService:true},{name:'Samantha',lang:'en-US',localService:true}]);
-  assert.equal(cast.get('survivor').voice.name,'Samantha');
-  assert.equal(cast.get('john-snow').voice.name,'Daniel');
-  const chrome=castWith(['Male','Female'].map(g=>({name:'Google UK English '+g,lang:'en-GB',localService:false})));
-  assert.equal(chrome.get('laundress').voice.name,'Google UK English Female');
-  assert.equal(chrome.get('steward').voice.name,'Google UK English Male');
-});
-
-test('the bundled voices render different, non-silent WAV files without a browser speech service',async()=>{
-  const {synthesize}=await load("audio/flite");
-  const engine=await WebAssembly.compile(await readFile("node_modules/@echogarden/flite-wasi/flite.wasm"));
+test('looking ahead follows the actual conversation graph without changing the inquiry',()=>{
   const game=new GameState();
   game.dismissDayIntroduction();game.inspectHotspot('john-snow');
-  const text=game.getConversationView().text;
-  const outputs=new Set();
-  for(const voice of ['awb','rms','slt']){
-    const wav=await synthesize(engine,{id:1,text,voice,stretch:1});
-    assert.equal(Buffer.from(wav,0,4).toString(),'RIFF');
-    assert.equal(Buffer.from(wav,8,4).toString(),'WAVE');
-    assert.ok(wav.byteLength>32000);
-    assert.ok(new Int16Array(wav,44).some(sample=>Math.abs(sample)>1000));
-    outputs.add(wav.byteLength);
+  const before=game.serializeSave(),view=game.getConversationView();
+  const replies=game.getSpokenReplies();
+  assert.equal(replies.length,3);
+  assert.ok(replies[0].text.startsWith('Begin with the death returns'));
+  assert.ok(replies[1].text.startsWith('Then we must'));
+  assert.ok(replies[2].text.startsWith('Yes, I gave'));
+  assert.deepEqual(game.getConversationView(),view);
+  assert.equal(game.serializeSave(),before);
+  game.chooseConversation('opening','doubt');
+  assert.equal(game.getConversationView().text,replies[1].text);
+  for(const hypothesis of ['waterborne','miasma']){
+    const hearing=reviewGame();
+    hearing.selectHypothesis(hypothesis);hearing.attendBoardMeeting();hearing.beginHearing();
+    assert.equal(hearing.getSpokenReplies().length,2,'converging branches share a reply');
+    for(let i=0;i<18;i++){
+      const beat=hearing.getConversationView();
+      const saved=hearing.serializeSave();
+      const [reply]=hearing.getSpokenReplies();
+      assert.equal(hearing.serializeSave(),saved);
+      if (!beat.choices.length) {assert.equal(reply,undefined);break;}
+      hearing.chooseConversation(beat.beatId,beat.choices[0].id);
+      clipFor(reply.actorId,reply.text);
+      assert.equal(reply.text,hearing.getConversationView().text);
+      assert.equal(reply.actorId,hearing.getConversationView().actorId);
+    }
+    assert.ok(hearing.boardPresented);
   }
-  assert.equal(outputs.size,3);
 });
 
-test('missing native speech keeps VR dialogue controls and assigns local voices by speaker',()=>{
-  const lines=[];
-  const local={supported:true,speak:(...args)=>lines.push(args),stop(){}};
-  const speech=new DialogueSpeech(undefined,undefined,local);
-  const sound=new Soundscape(undefined,undefined,undefined,speech);
-  assert.equal(sound.speechSupported,true);
-  for(const actorId of ['john-snow','whitehead','seamstress']){
-    const game={getConversationView:()=>({actorId,beatId:'hello',id:'test',text:'Good morning.'})};
-    sound.showDialogue(game);sound.showDialogue(game);
+test('map narration lookahead leaves the marker and recorded observations untouched',()=>{
+  const game=gameAtDay(3,true);game.resumePumpComparison();
+  for (const action of ['trace','mark','next','trace','mark','finish','discuss']) {
+    const saved=game.serializeSave();
+    const [reply]=game.getSpokenReplies();
+    assert.equal(game.serializeSave(),saved);
+    if(action==='mark')game.movePumpMarker(.5);
+    assert.ok(game.advancePumpComparison(action));
+    clipFor(reply.actorId,reply.text);
+    assert.equal(reply.text,game.getFieldworkView()?.guided.text ?? game.getConversationView()?.text);
   }
-  assert.deepEqual(lines.map(line=>line[1]),['awb','rms','slt']);
-  assert.ok(lines.every(line=>line[4]===.8));
 });
 
-test('a failed native voice falls back from the current sentence without replaying closed turns',()=>{
-  const requests=[],lines=[];
-  const local={supported:true,speak:text=>lines.push(text),stop(){}};
-  const speech=new DialogueSpeech({getVoices:()=>[],speak:u=>requests.push(u),cancel(){}},text=>({text}),local);
-  const turn=text=>speech.show({getConversationView:()=>({actorId:'john-snow',beatId:'hello',id:'test',text})},.8);
-  turn('Previous turn.');
-  turn('First sentence. Second sentence. Third sentence.');
-  requests[0].onerror();
-  requests[1].onstart();requests[1].onend();
-  requests[2].onerror();requests[2].onend();
-  turn('Next turn.');
-  assert.deepEqual(lines,['Second sentence. Third sentence.','Next turn.']);
-  assert.equal(requests.length,3);
-  speech.stop();
-});
-
-test('closing a turn discards both late worker messages and in-flight audio decodes',async()=>{
-  const {LocalSpeech}=await load("audio/LocalSpeech");
-  const local=new LocalSpeech();
-  let complete,decodes=0;
-  local.connect({
-    decodeAudioData:()=>{decodes++;return new Promise(resolve=>{complete=resolve;});},
-    createBufferSource:()=>{decodes++;},
-  },{});
-  local.pending={id:2,pitch:1,volume:.8};
-  await local.play({id:1,wav:new ArrayBuffer(1)});
-  assert.equal(decodes,0);
-  const playback=local.play({id:2,wav:new ArrayBuffer(1)});
-  local.stop();complete();await playback;
-  assert.equal(decodes,1);
+test('both sample orders predict the comparison without collecting a sample early',()=>{
+  for (const order of [['workhouse','broad-street'],['broad-street','workhouse']]){
+    const game=gameAtDay(2);
+    for(const location of order){
+      assert.ok(game.travelToLocation(location).traveled);
+      game.recordPumpedWater(location);
+      game.inspectHotspot(location+'-pump');
+      assert.ok(game.getConversationView());
+      while(!game.getConversationView().complete){
+        const beat=game.getConversationView(),before=game.serializeSave();
+        const [next]=game.getSpokenReplies();
+        assert.equal(game.serializeSave(),before);
+        game.chooseConversation(beat.beatId,beat.choices[0].id);
+        clipFor(next.actorId,next.text);
+        assert.equal(game.getConversationView().text,next.text);
+      }
+      game.closeDialogue();
+    }
+  }
 });

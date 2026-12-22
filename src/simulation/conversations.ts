@@ -119,9 +119,10 @@ export class ConversationProgress {
     this.cursors=cursors; this.concluded=new Set(value.concluded); this.close(); return true;
   }
   reset(): void { this.cursors.clear(); this.concluded.clear(); this.close(); }
-  view(): ConversationView | undefined {
+  view(beatId?: string): ConversationView | undefined {
     const definition = conversations.find(item => item.id === this.activeId);
-    const beat = definition?.beats.find(item => item.id === this.cursors.get(definition.id));
+    const target = beatId ?? (definition && this.cursors.get(definition.id));
+    const beat = definition?.beats.find(item => item.id === target);
     return definition && beat ? { id: definition.id, actorId: beat.actorId ?? definition.actorId, title: definition.title,
       beatId: beat.id, speaker: beat.speaker, text: beat.text, choices: beat.choices, map: beat.map ?? definition.map,
       anchor: beat.anchor ?? definition.anchor, complete: beat.conclusion !== undefined, terminalAction: beat.terminalAction } : undefined;

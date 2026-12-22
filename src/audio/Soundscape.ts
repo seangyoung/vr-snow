@@ -1,3 +1,5 @@
+import type { ConversationDefinition } from "../simulation/conversations";
+import type { samples } from "./voicePreview";
 import { ambienceProfiles, clipGroups, type AmbientEvent, type ClipGroup, type SoundPoint } from "./ambience";
 import { DialogueSpeech } from "./DialogueSpeech";
 import type { GameState } from "../simulation/gameState";
@@ -12,7 +14,8 @@ export interface SoundControls {
   toggleMuted(): void;
   readonly speechSupported: boolean;
   toggleDialogue(): void;
-  showDialogue(game?: GameState): void;
+  showDialogue(game?: GameState, soundPanel?: boolean): void;
+  sampleVoice(actor: keyof typeof samples): void;
 }
 const storageKey="vr-snow-sound-v1";
 export const defaultSoundSettings: SoundSettings={muted:false,ambience:.2,effects:.35,dialogue:.8};
@@ -84,7 +87,19 @@ export class Soundscape implements SoundControls {
   }
   getSettings(): SoundSettings {return {...this.settings};}
   get speechSupported(): boolean {return this.speech.supported;}
-  showDialogue(game?: GameState): void {
+  private sampling = false;
+  prepareOpening(intro: ConversationDefinition): void {
+    if (!this.settings.muted && this.settings.dialogue && !this.hidden && !this.disposed)
+      this.speech.prepareOpening(intro);
+  }
+  sampleVoice(actor: keyof typeof samples): void {
+    if (this.hidden || this.disposed || this.settings.muted || !this.settings.dialogue) return;
+    this.sampling = true;
+    this.speech.sample(actor,this.settings.dialogue);
+  }
+  showDialogue(game?: GameState, soundPanel=false): void {
+    if (this.sampling && soundPanel) return;
+    this.sampling = false;
     this.speech.show(game, this.hidden || this.settings.muted || this.disposed ? 0 : this.settings.dialogue);
   }
   toggleDialogue(): void {

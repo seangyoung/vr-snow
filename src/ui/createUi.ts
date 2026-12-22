@@ -252,6 +252,9 @@ export function createUi(root: HTMLDivElement, gameState: GameState): PrototypeU
       return;
     }
     if(action==="sound") {overlayMode=overlayMode==="sound"?"none":"sound";render();return;}
+    if (action==="sample-snow" || action==="sample-survivor") {
+      soundControls?.sampleVoice(action==="sample-snow"?"john-snow":"survivor");return;
+    }
     if(action==="toggle-dialogue"){soundControls?.toggleDialogue();render();return;}
     if(soundControls && (action==="toggle-sound" || /^(dialogue|ambience|effects)-(down|up)$/.test(action))) {
       if(action==="toggle-sound")soundControls.toggleMuted();
@@ -421,7 +424,7 @@ export function createUi(root: HTMLDivElement, gameState: GameState): PrototypeU
       && overlayMode==='none' && !!gameState.getConversationView() ? 'true' : 'false';
     if(document.body.dataset.xrPresenting!=="true") {
       const visible = activeDialogue && !gameState.startupOpen && !gameState.dayIntroOpen && !isTransitioning && overlayMode==="none";
-      soundControls?.showDialogue(visible ? gameState : undefined);
+      soundControls?.showDialogue(visible ? gameState : undefined, overlayMode==="sound");
     }
     document.body.dataset.stage = stage;
     if(document.pointerLockElement && document.body.dataset.overlayOpen==='true' && document.body.dataset.conversationOpen!=='true')document.exitPointerLock();
@@ -1220,6 +1223,9 @@ function renderSoundPanel(controls?: SoundControls): string {
     <div class="panel-header"><div><span>Preferences</span><strong>Sound</strong></div>
       <button class="icon-button" data-action="close" aria-label="Close sound settings"><i data-lucide="x"></i></button></div>
     <div class="panel-body sound-settings">
+      ${controls?.speechSupported && !settings.muted && settings.dialogue ? `<div class="voice-preview">
+        <div class="sound-level"><button class="secondary-action" data-action="sample-snow">Hear Snow</button><button class="secondary-action" data-action="sample-survivor">Hear survivor</button></div>
+      </div>`:""}
       <button class="secondary-action" data-action="toggle-sound" aria-pressed="${settings.muted}">${settings.muted?"Unmute sound":"Mute sound"}</button>
       ${(Object.keys(soundChannels) as SoundChannel[]).filter(channel=>channel!=="dialogue" || controls?.speechSupported).map(channel=>`<div class="sound-level"><span>${soundChannels[channel]}: <strong>${Math.round(settings[channel]*100)}%</strong></span>
         <button class="secondary-action" data-action="${channel}-down" aria-label="Lower ${channel}" ${settings[channel]<=0?"disabled":""}>−</button>

@@ -33,7 +33,31 @@ type ChangeHandler = () => void;
 export class GameState {
   private readonly conversations = new ConversationProgress();
   getConversationView(): ConversationView | undefined {
-    let view=this.conversations.view();
+    return this.resolveConversation(this.conversations.view());
+  }
+
+  /** Inspect only immediate responses. Never choose an option or award its conclusion. */
+  getSpokenReplies(): Pick<ConversationView, "actorId" | "text">[] {
+    const view = this.getConversationView();
+    if (view?.terminalAction === "resume-survey") {
+      const guide = this.guidedSurveyView(this.surveyProgress ?? this.initialSurvey())!;
+      return [{actorId:"john-snow",text:guide.text}];
+    }
+    if (view) {
+      const targets = new Set(view.choices.map(choice => choice.next));
+      return Array.from(targets).flatMap(id => {
+        const reply = this.resolveConversation(this.conversations.view(id), true);
+        return reply ? [reply] : [];
+      });
+    }
+    if (!this.activeSurvey || !this.surveyProgress) return [];
+    const next = this.nextSurveyStep(this.surveyProgress);
+    if (next) return [{actorId:"john-snow", text:this.guidedSurveyView(next)!.text}];
+    const review = conversations.find(c => c.id==="walking-review")!;
+    return [{actorId:review.actorId, text:review.beats.find(b => b.id===review.start)!.text}];
+  }
+
+  private resolveConversation(view: ConversationView | undefined, preview=false): ConversationView | undefined {
     if(view?.id==='snow-progress' && view.beatId==='reminder') {
       const remaining=this.getAssignments().filter(item=>!item.complete).map(item=>item.title.toLowerCase());
       const tasks=remaining.length>1?`${remaining.slice(0,-1).join(', ')}, and ${remaining.at(-1)}`:remaining[0];
@@ -47,10 +71,14 @@ export class GameState {
     }
     const placement=view && streetPlacement(this.day,view.actorId);
     if(view && placement)view={...view,anchor:[placement.position[0],1.45,placement.position[2]]};
-    if(view?.complete && ((view.id==='workhouse-sample' && this.hasEvidence('pump-water-inspection')) || (view.id==='pump-sample' && this.hasWorkhouseSample())))
-      return {...view,text:this.getWaterSampleObservations().length>1
+    if(view?.complete && ((view.id==='workhouse-sample' && this.hasEvidence('pump-water-inspection')) || (view.id==='pump-sample' && this.hasWorkhouseSample()))) {
+      // A newly completed Broad Street sample counts only after the choice is accepted.
+      const pendingSample=preview && view.id==='pump-sample' && !this.conversations.hasCompleted(view.id);
+      const count=this.getWaterSampleObservations().length + (pendingSample ? 1 : 0);
+      return {...view,text:count>1
         ? 'The workhouse sample looks clear; Broad Street has shown small changes in visible material. Neither inspection gives a decisive explanation for the difference in illness. You record both observations.'
         : 'The workhouse sample looks clear. Neither it nor the Broad Street sample gives a decisive explanation for the difference in illness. You record both observations.'};
+    }
     return view;
   }
   private legacyManufactoryWaiver=false;
@@ -67,16 +95,26 @@ export class GameState {
   }
   resumePumpComparison(): boolean {
     if(!this.canResumePumpComparison())return false;
-    if(!this.surveyProgress) {
-      const pair=surveyRoutes.slice(0,2).every(r=>this.recordedRoutes.has(r.id))?'rupert':'marlborough';
-      this.surveyProgress={routeId:`${pair}-broad`,phase:this.recordedRoutes.size===4?'done':'origin'};
-    }
+    this.surveyProgress ??= this.initialSurvey();
     this.selectedRoute=undefined;
     if(this.currentLocationId!=='snow-desk'){this.currentLocationId='snow-desk';this.fieldworkTravelRevision++;}
     this.openGuidedSurvey();this.emitChange();return true;
   }
-  private guidedSurveyView(): GuidedSurveyView | undefined {
-    const progress=this.surveyProgress;if(!progress)return undefined;
+  private initialSurvey(): SurveyProgress {
+    const pair=surveyRoutes.slice(0,2).every(r=>this.recordedRoutes.has(r.id))?'rupert':'marlborough';
+    return {routeId:`${pair}-broad`,phase:this.recordedRoutes.size===4?'done':'origin'};
+  }
+  private nextSurveyStep(progress: SurveyProgress): SurveyProgress | undefined {
+    switch (progress.phase) {
+      case 'origin': return {...progress,phase:'compare',marker:1};
+      case 'compare': return {...progress,phase:'feedback',marker:2};
+      case 'feedback': return progress.routeId.startsWith('marlborough')
+        ? {routeId:'rupert-broad',phase:'origin'} : {...progress,phase:'done'};
+      case 'done': return undefined;
+    }
+  }
+  private guidedSurveyView(progress=this.surveyProgress): GuidedSurveyView | undefined {
+    if(!progress)return undefined;
     const route=surveyRoutes.find(r=>r.id===progress.routeId)!,journey=pumpJourneys.find(j=>j.id===route.pair)!;
     const alternative=journey.pumpLabel;
     const fraction=(progress.marker??1)/4,point=routePoint(route.pair,progress.phase==='origin'?0:fraction);
@@ -118,12 +156,10 @@ export class GameState {
     const progress=this.surveyProgress,route=surveyRoutes.find(r=>r.id===progress.routeId)!;
     if(expectedStep!==undefined && expectedStep!==this.guidedSurveyView()?.key)return false;
     if(!this.guidedSurveyView()?.actions.some(a=>a.id===action))return false;
-    if(action==='trace'){progress.phase='compare';progress.marker=1;}
-    else if(action==='mark') {
-      progress.phase='feedback';surveyRoutes.filter(r=>r.pair===route.pair).forEach(r=>this.recordedRoutes.add(r.id));
-    } else if(action==='next')this.surveyProgress={routeId:'rupert-broad',phase:'origin'};
-    else if(action==='finish')progress.phase='done';
-    else if(action==='discuss') {this.activeSurvey=undefined;this.conversations.open('walking-review');this.activeDialogueId='walking-review';}
+    if(action==='mark')surveyRoutes.filter(r=>r.pair===route.pair).forEach(r=>this.recordedRoutes.add(r.id));
+    const next=this.nextSurveyStep(progress);
+    if(next)this.surveyProgress=next;
+    else {this.activeSurvey=undefined;this.conversations.open('walking-review');this.activeDialogueId='walking-review';}
     this.emitChange();return true;
   }
   private selectedRoute?: RouteId;
