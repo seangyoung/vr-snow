@@ -15,6 +15,7 @@ export class KokoroSpeech {
 
   constructor(private readonly request: typeof fetch = (url, init) => fetch(url, init)) {}
 
+  get playing(): boolean { return !!this.active; }
   get supported(): boolean { return !!this.context || typeof AudioContext !== "undefined"; }
 
   connect(context: AudioContext, master: GainNode): void {

@@ -15,7 +15,7 @@ The inventory contains 258 portable items across eight furnished scenes, includi
 
 `PumpAction.ts` uses a pivot for the existing iron handle and one instanced mesh containing 28 water drops/splashes. It allocates no particles during animation and stops after a single stroke. Trigger/select or a grip squeeze starts one pump stroke; holding the grip does not repeat strokes or detach the handle. This remains a bounded animation rather than a constrained hand-tracked lever simulation. The 42 KB public-domain pouring excerpt is bundled with the app and loads first after an audio gesture; generated water remains a fallback for download/decode failures. See `public/audio/credits.html` and `sources.json` for provenance.
 
-`CharacterIdle.ts` applies gentle breathing, head turns and weight shifts in a common coordinate system across each actor's meshes. This avoids seams from independently moving the face, neck, hands or garments. Feet and selection/collision volumes remain stable. All characters honor the OS reduced-motion preference. This is idle movement, not speech animation.
+`CharacterIdle.ts` applies gentle breathing, head turns and weight shifts in a common coordinate system across each actor's meshes. This avoids seams from independently moving the face, neck, hands or garments. Feet and selection/collision volumes remain stable. All characters honor the OS reduced-motion preference. See [attention and gestures](scene-figures.md#attention-and-gestures) for paired conversations and responses to the player.
 
 ## Validation
 

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { CharacterFocus } from "./CharacterMotion";
 import { CharacterIdle } from "./CharacterIdle";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { loadBakedRoomLighting } from "./BakedRoomLighting";
@@ -37,8 +38,8 @@ export class SnowCharacter {
       console.warn("Snow's figure could not load; the desk conversation remains available.",error);
     }
   }
-  update(seconds: number, reducedMotion=false): void {
+  update(seconds: number, reducedMotion=false, focus?: CharacterFocus): void {
     if(!this.group.visible)return;
-    this.idle?.update(seconds,reducedMotion);
+    this.idle?.update(seconds,reducedMotion,focus);
   }
 }

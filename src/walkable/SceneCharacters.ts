@@ -1,6 +1,7 @@
 import { streetPlacement } from '../simulation/streetPopulation';
 import type { InquiryDay } from '../simulation/campaign';
 import * as THREE from "three";
+import type { CharacterFocus } from "./CharacterMotion";
 import { CharacterIdle } from "./CharacterIdle";
 import { createStreetNewspaper } from "./StreetNewspaper";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
@@ -22,7 +23,7 @@ export class SceneCharacters {
   private newspaper?: THREE.Group;
   private patientCoverlet?: THREE.Object3D;
   private patientCoverletY = 0;
-  private idles: CharacterIdle[] = [];
+  private readonly idles = new Map<string, CharacterIdle>();
   private readonly footprints: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }> = [];
   constructor(readonly key: CharacterScene) {
     const definition = definitions[key];
@@ -64,7 +65,12 @@ export class SceneCharacters {
       this.setDay(this.day);
       for (const [index, actor] of actors.entries()) {
         const root=model.getObjectByName(`${actor.id}_root`);
-        if(root)this.idles.push(new CharacterIdle(root,index*2.17+actor.id.length*.7,actor.pose!=="standing"));
+        if(!root) continue;
+        // Angle the owners toward one another and Snow toward the meeting table.
+        if (actor.id === "john") root.rotation.y = -.67;
+        if (actor.id === "edward") root.rotation.y = .89;
+        if (actor.id === "board-snow") root.rotation.y = -1.48;
+        this.idles.set(actor.id, new CharacterIdle(root,index*2.17+actor.id.length*.7,actor.pose!=="standing"));
       }
       this.group.add(model);this.group.userData.characterStatus="ready";
     } catch(error) {
@@ -105,8 +111,14 @@ export class SceneCharacters {
       return crossesRectangle(from,to,rect);
     });
   }
-  update(time: number,reducedMotion: boolean): void {
-    this.idles.forEach(idle=>idle.update(time,reducedMotion));
+  update(time: number, reducedMotion: boolean, focus?: CharacterFocus): void {
+    if (!this.group.visible) return;
+    const speaker = this.key === "board" && focus?.actor
+      ? this.idles.get(focus.actor === "john-snow" ? "board-snow" : focus.actor) : undefined;
+    for (const idle of this.idles.values()) {
+      const partner = idle.motion.partner ? this.idles.get(idle.motion.partner) : speaker;
+      idle.update(time, reducedMotion, focus, partner?.root.position, this.day);
+    }
     if(this.patientCoverlet)this.patientCoverlet.position.y=this.patientCoverletY+(reducedMotion?0:Math.sin(time*1.15)*.0015);
   }
 }

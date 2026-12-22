@@ -1,3 +1,4 @@
+import type { CharacterFocus } from "../walkable/CharacterMotion";
 import { interactionFeedback } from "../walkable/InteractionFeedback";
 import { PropTargeting } from "../walkable/PropTargeting";
 import { ManufactoryRoom } from '../walkable/ManufactoryRoom';
@@ -239,6 +240,7 @@ export class BroadStreetScene {
   getVrEntryControl(): HTMLElement | undefined { return this.vrEntryControl; }
   onDayTransitionComplete?: () => void;
 
+  private readonly characterFocus: CharacterFocus = {viewer: new THREE.Vector3(), speaking: false, pump: pumpPosition};
   private readonly reducedCharacterMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(65, 1, 0.05, 100);
@@ -481,6 +483,16 @@ export class BroadStreetScene {
       (window as CaptureWindow).__vrSnowCapture = () => createCaptureDataUrl(this.renderer.domElement);
     }
 
+    // Capture the visible speaker even in text-only mode. Map marker drags
+    // retain their instruction identity and do not restart a gesture.
+    const updateSpeaker = () => {
+      const view = this.gameState.getConversationView();
+      const guide = !view && this.gameState.getFieldworkView()?.guided;
+      this.characterFocus.actor = view?.actorId ?? (guide ? "john-snow" : undefined);
+      this.characterFocus.beat = view ? view.id + "/" + view.beatId : guide ? guide.progress : undefined;
+    };
+    updateSpeaker();
+    this.gameState.onChange(updateSpeaker);
     this.buildScene();
     this.buildHotspots();
     this.loadVrMapImages();
@@ -504,16 +516,20 @@ export class BroadStreetScene {
       this.updateDesktopMovement(elapsed);
       this.updateWorldTravelZones();
       this.updateHotspots(timeSeconds);
-      if(this.office.group.visible)this.office.character.update(timeSeconds,this.reducedCharacterMotion.matches);
-      for(const room of [this.registrar,this.household,this.routines,this.away,this.workhouse,this.brewery,this.manufactory,this.courtyard,this.board]) {
-        if(room?.group.visible)room.characters?.update(timeSeconds,this.reducedCharacterMotion.matches);
-      }
       this.updateVrControls(timeSeconds,elapsed);
       this.updateConversationRange();
+      const focus = this.characterFocus;
+      this.camera.getWorldPosition(focus.viewer);
+      focus.speaking = this.sound?.dialoguePlaying ?? false;
+      const reduced = this.reducedCharacterMotion.matches;
+      if(this.office.group.visible)this.office.character.update(timeSeconds,reduced,focus);
+      for(const room of [this.registrar,this.household,this.routines,this.away,this.workhouse,this.brewery,this.manufactory,this.courtyard,this.board]) {
+        if(room?.group.visible)room.characters?.update(timeSeconds,reduced,focus);
+      }
       const boundaryEnabled=this.courtyard.group.visible && !document.hidden && !this.vrPanelBlocksWorld()
         && !this.desktopWorldBlocked() && !this.worldTravelPending
         && (!this.renderer.xr.isPresenting || this.renderer.xr.getSession()?.visibilityState==="visible");
-      this.streetBoundary.update(this.camera.getWorldPosition(new THREE.Vector3()),this.camera.getWorldDirection(new THREE.Vector3()),elapsed,boundaryEnabled,this.reducedCharacterMotion.matches);
+      this.streetBoundary.update(focus.viewer,this.camera.getWorldDirection(new THREE.Vector3()),elapsed,boundaryEnabled,this.reducedCharacterMotion.matches);
       this.updateFocusFromCenter();
       this.updateCharacterHoverLabels();
       this.updateTactileInteractions(elapsed);

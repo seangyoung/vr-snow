@@ -21,6 +21,7 @@ export class DialogueSpeech {
 
   constructor(private readonly kokoro = new KokoroSpeech()) {}
 
+  get playing(): boolean { return !!this.line && this.line.beat !== "sample" && this.kokoro.playing; }
   get supported(): boolean { return this.kokoro.supported; }
 
   connect(context: AudioContext, master: GainNode): void {

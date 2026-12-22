@@ -86,6 +86,7 @@ export class Soundscape implements SoundControls {
     catch {this.settings={...defaultSoundSettings};}
   }
   getSettings(): SoundSettings {return {...this.settings};}
+  get dialoguePlaying(): boolean { return this.speech.playing; }
   get speechSupported(): boolean {return this.speech.supported;}
   private sampling = false;
   prepareOpening(intro: ConversationDefinition): void {

@@ -8,8 +8,8 @@ const placements: Record<InquiryDay, Record<string, StreetPlacement>> = {
 };
 // Every visible resident has an authored appearance and an individual conversation.
 export const streetExtras = [
-  {id:'seamstress', label:'Seamstress', days:[[-.4,-6.7,.3],[10,-6.7,-.5],[-7,-6.5,.5]]},
-  {id:'laundress', label:'Laundress', days:[[.8,-6.5,-.55],[8.7,-6.4,.3],[-5.7,-6.3,-.4]]},
+  {id:'seamstress', label:'Seamstress', days:[[-.4,-6.7,.78],[10,-6.7,-.76],[-7,-6.5,.78]]},
+  {id:'laundress', label:'Laundress', days:[[.8,-6.5,-.96],[8.7,-6.4,.98],[-5.7,-6.3,-.96]]},
   {id:'porter', label:'Porter', days:[[6.6,8.8,-1.1],[-10.8,-4.9,.1],[1.5,8.6,1.3]]},
   {id:'messenger', label:'Messenger', days:[[-12,-3.6,.8],[1.5,8.8,1.2],[6.6,12.3,-1.4]]},
 ] as const;

@@ -8,7 +8,7 @@ import * as THREE from "three";
 
 // Compile into the ignored dependency cache; no additional test dependency.
 const output = resolve("node_modules/.cache/walkable-tests");
-for (const name of ["walkable/InteractionFeedback", "walkable/PropTargeting", "render/PanelDepthLayers", "render/DayTransition", "walkable/StreetBoundary", "walkable/ControllerVisuals", "walkable/ObjectInspection", "walkable/InteractionIdleHint", "simulation/streetPopulation", "walkable/WorkhousePump", "simulation/campaign", "simulation/campaignConversations", "simulation/fieldwork", "simulation/waterSamples", "walkable/AdditionalHousehold", "walkable/PumpSurveyStop", "walkable/BoardRoom", "simulation/conversations", "walkable/CharacterIdle", "walkable/InspectableProps", "walkable/PumpAction", "ui/createUi", "ui/DesktopKeyboard", "ui/OutsidePanelDismiss", "render/BroadStreetScene", "walkable/WalkableArea", "walkable/SnowOffice", "walkable/SnowCharacter", "walkable/SceneCharacters", "walkable/StreetNewspaper", "audio/Soundscape", "audio/DialogueSpeech", "audio/KokoroSpeech", "audio/voicePreview", "audio/ambience", "walkable/FurnishedRoom", "walkable/BakedRoomLighting", "walkable/RegistrarRoom", "walkable/HouseholdRoom", "walkable/WorkhouseCourtyard", "walkable/ManufactoryRoom", "walkable/BreweryRoom", "walkable/DesktopMovement", "walkable/locomotion", "walkable/VrInput", "walkable/PumpCourtyard", "walkable/WorldTravelTargets", "walkable/TravelRoutes", "simulation/gameState", "simulation/content", "simulation/types"]) {
+for (const name of ["walkable/InteractionFeedback", "walkable/PropTargeting", "render/PanelDepthLayers", "render/DayTransition", "walkable/StreetBoundary", "walkable/ControllerVisuals", "walkable/ObjectInspection", "walkable/InteractionIdleHint", "simulation/streetPopulation", "walkable/WorkhousePump", "simulation/campaign", "simulation/campaignConversations", "simulation/fieldwork", "simulation/waterSamples", "walkable/AdditionalHousehold", "walkable/PumpSurveyStop", "walkable/BoardRoom", "simulation/conversations", "walkable/CharacterMotion", "walkable/CharacterIdle", "walkable/InspectableProps", "walkable/PumpAction", "ui/createUi", "ui/DesktopKeyboard", "ui/OutsidePanelDismiss", "render/BroadStreetScene", "walkable/WalkableArea", "walkable/SnowOffice", "walkable/SnowCharacter", "walkable/SceneCharacters", "walkable/StreetNewspaper", "audio/Soundscape", "audio/DialogueSpeech", "audio/KokoroSpeech", "audio/voicePreview", "audio/ambience", "walkable/FurnishedRoom", "walkable/BakedRoomLighting", "walkable/RegistrarRoom", "walkable/HouseholdRoom", "walkable/WorkhouseCourtyard", "walkable/ManufactoryRoom", "walkable/BreweryRoom", "walkable/DesktopMovement", "walkable/locomotion", "walkable/VrInput", "walkable/PumpCourtyard", "walkable/WorldTravelTargets", "walkable/TravelRoutes", "simulation/gameState", "simulation/content", "simulation/types"]) {
   const source = await readFile(`src/${name}.ts`, "utf8");
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText
     .replace(/from (["'])(\.\.?\/[^"'.]+)\1/g, 'from "$2.js"');
@@ -1124,8 +1124,8 @@ test('Snow idle is continuous across mesh pivots and reduced motion restores the
     assert.match(shader.vertexShader,/idlePosition/);
   }});
   assert.ok(shaders.length>5);
-  idle.update(250,false);assert.ok(shaders.every(s=>s.uniforms.idleTime.value===250&&s.uniforms.idleAmount.value===1));
-  idle.update(251,true);assert.ok(shaders.every(s=>s.uniforms.idleAmount.value===0));
+  idle.update(250,false);assert.ok(shaders.every(s=>s.uniforms.shift.value.length()>0 && !s.uniforms.headTurn.value.equals(new THREE.Matrix3())));
+  idle.update(251,true);assert.ok(shaders.every(s=>s.uniforms.shift.value.length()===0 && s.uniforms.headTurn.value.equals(new THREE.Matrix3()) && s.uniforms.shoulderTurn.value.equals(new THREE.Matrix3())));
   actor.children.forEach((o,i)=>assert.deepEqual(o.matrix.elements,original[i].elements,'selection and pose pivots remain fixed'));
 });
 
@@ -4046,4 +4046,77 @@ test('both sample orders predict the comparison without collecting a sample earl
       game.closeDialogue();
     }
   }
+});
+
+const {CharacterMotion}=await load('walkable/CharacterMotion');
+
+test('both pairs face one another and take turns nodding across the daily street placements',async()=>{
+  const {streetPlacement}=await load('simulation/streetPopulation');
+  for(const day of [1,2,3]) {
+    const pair=['seamstress','laundress'].map(id=>{
+      const {position,yaw}=streetPlacement(day,id);
+      return [new CharacterMotion(id,.4,false),new THREE.Vector3(...position),yaw];
+    });
+    if(day===1) pair.push([new CharacterMotion('edward',.1,false),new THREE.Vector3(-3.1,0,2),.89],
+      [new CharacterMotion('john',.8,false),new THREE.Vector3(-1.85,0,2.1),-.67]);
+    for(const [person,position,yaw] of pair){
+      const partner=pair.find(([other])=>other.id===person.partner)[1];
+      const start=person.id==='edward'||person.id==='john'?8/.87:14-day*2;
+      const pace=person.id==='edward'||person.id==='john'?.87:1;
+      const pitches=[];
+      for(let i=0;i<540;i++) {
+        person.update(start+i/(60*pace),position,yaw,1.63,undefined,partner,day);
+        pitches.push(person.pitch);
+        if(i===12) {
+          const bearing=Math.atan2(partner.x-position.x,partner.z-position.z);
+          assert.ok(Math.abs(bearing-yaw-person.yaw)<.12,person.id+' looks toward their partner');
+        }
+      }
+      const leads=['seamstress','edward'].includes(person.id);
+      assert.ok((pitches[68]>pitches[131])===leads);
+      assert.ok((pitches[428]>pitches[491])!==leads);
+    }
+  }
+});
+
+test('a passerby draws a brief glance, then text-only dialogue holds attention and dismissing releases it',()=>{
+  const pose=new CharacterMotion('registrar',0,false),origin=new THREE.Vector3();
+  const focus={viewer:new THREE.Vector3(1.3,1.62,1.5),speaking:false};
+  const advance=(from,to)=>{for(let n=from;n<=to;n++)pose.update(n/60,origin,0,1.62,focus);};
+  advance(0,60);assert.ok(pose.yaw>.64);
+  advance(61,235);assert.ok(pose.yaw<.25,'does not keep staring');
+  focus.actor='registrar';focus.beat='opening';
+  advance(236,360);assert.ok(pose.yaw>.64);
+  focus.viewer.set(-1.4,1,1.6);advance(361,430);
+  assert.ok(pose.yaw<-.64 && pose.pitch>.23,'responds to position and seated height');
+  focus.viewer.set(0,1.62,-1);advance(431,495);
+  assert.ok(Math.abs(pose.yaw)<.05,'no backward swivel');
+  delete focus.actor;delete focus.beat;advance(496,575);
+  assert.ok(pose.yaw<-.25,'returns to work');
+});
+
+test('Board listeners turn toward the active speaker and return to their own gestures',()=>{
+  const pose=new CharacterMotion('board-chair',0,true),origin=new THREE.Vector3(0,0,-4.5);
+  const focus={viewer:new THREE.Vector3(0,1.65,3),actor:'john-snow',beat:'response',speaking:true};
+  for(let i=0;i<90;i++)pose.update(i/60,origin,0,1.26,focus,new THREE.Vector3(2.2,0,2.2));
+  assert.ok(pose.yaw>.24);
+  focus.actor='board-tradesman';
+  for(let i=90;i<180;i++)pose.update(i/60,origin,0,1.26,focus,new THREE.Vector3(-1.85,0,-1.7));
+  assert.ok(pose.yaw<-.5);
+  focus.actor='board-chair';
+  for(let i=180;i<240;i++)pose.update(i/60,origin,0,1.26,focus,origin);
+  assert.ok(Math.abs(pose.yaw)<.06);
+});
+
+test('only live dialogue drives speech emphasis, excluding prefetch, stopped clips and settings samples',async()=>{
+  const {speech,sources}=clipPlayer(),game=new GameState();
+  game.dismissDayIntroduction();game.inspectHotspot('john-snow');
+  speech.prepareOpening(conversations.find(item=>item.id==='snow-introduction'));
+  await settleSpeech();assert.equal(speech.playing,false);
+  speech.show(game,.7);await settleSpeech();assert.equal(speech.playing,true);
+  game.chooseConversation('opening','begin');speech.show(game,.7);
+  await settleSpeech();sources[0].onended();assert.equal(speech.playing,true);
+  sources[1].onended();assert.equal(speech.playing,false);
+  speech.sample('survivor',.7);await settleSpeech();assert.equal(speech.playing,false);
+  speech.dispose();
 });

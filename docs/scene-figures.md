@@ -24,7 +24,7 @@ Furniture still occludes rays. Its original conversation action remains availabl
 if character art fails to load. Selection heights and hover labels accommodate
 the new seated figures.
 
-The street residents are background figures with no dialogue or evidence.
+The street residents offer optional conversations and change positions each day.
 Selection and collision use stable volumes independent of animated meshes.
 Walking and ground teleport cannot enter occupied space; a visitor overlapping a
 figure when loading completes can still move away. Map travel, exit zones, clues,
@@ -32,7 +32,24 @@ dialogue and progression retain their existing behavior.
 
 Models and lighting load once on first entry, independently of room loading.
 Failed loads retain furniture interaction without invisible blockers. Hidden
-scenes do not animate. Breathing, small head turns and weight shifts use a continuous deformation in actor coordinates, keeping skin and garments together across mesh boundaries. Each actor has a different phase; feet and interaction proxies remain fixed. Reduced motion disables these loops. The runtime has no skeleton, speech generation or lip sync.
+scenes do not animate. Reduced motion disables the character loops.
+
+### Attention and gestures
+
+The seamstress and laundress face one another on all three days. They trade
+silent gestures and listening nods, as do the brewery owners. Approaching a
+character draws a brief glance. A conversation takes priority over these idle
+movements. Edward leads the shared brewery interview while John listens.
+At the hearing, other members turn toward the current speaker.
+
+`CharacterMotion.ts` controls the timing of these movements. A new line prompts
+an acknowledgment even with audio muted. Further speaking gestures last only
+while the dialogue clip plays. Sound settings samples do not animate anyone.
+
+`CharacterIdle.ts` calculates rotations once per actor and applies them in a
+common coordinate system across the meshes, using the model's own neck height.
+Feet and interaction proxies stay fixed. This pass uses the existing models
+without runtime skeletons or lip sync.
 
 ## Assets and reproduction
 
