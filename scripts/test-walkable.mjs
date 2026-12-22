@@ -8,7 +8,7 @@ import * as THREE from "three";
 
 // Compile into the ignored dependency cache; no additional test dependency.
 const output = resolve("node_modules/.cache/walkable-tests");
-for (const name of ["walkable/InteractionFeedback", "walkable/PropTargeting", "render/PanelDepthLayers", "render/DayTransition", "walkable/StreetBoundary", "walkable/ControllerVisuals", "walkable/ObjectInspection", "walkable/InteractionIdleHint", "simulation/streetPopulation", "walkable/WorkhousePump", "simulation/campaign", "simulation/campaignConversations", "simulation/fieldwork", "simulation/waterSamples", "walkable/AdditionalHousehold", "walkable/PumpSurveyStop", "walkable/BoardRoom", "simulation/conversations", "walkable/CharacterMotion", "walkable/CharacterIdle", "walkable/InspectableProps", "walkable/PumpAction", "ui/createUi", "ui/DesktopKeyboard", "ui/OutsidePanelDismiss", "render/BroadStreetScene", "walkable/WalkableArea", "walkable/SnowOffice", "walkable/SnowCharacter", "walkable/SceneCharacters", "walkable/StreetNewspaper", "audio/Soundscape", "audio/DialogueSpeech", "audio/KokoroSpeech", "audio/voicePreview", "audio/ambience", "walkable/FurnishedRoom", "walkable/BakedRoomLighting", "walkable/RegistrarRoom", "walkable/HouseholdRoom", "walkable/WorkhouseCourtyard", "walkable/ManufactoryRoom", "walkable/BreweryRoom", "walkable/DesktopMovement", "walkable/locomotion", "walkable/VrInput", "walkable/PumpCourtyard", "walkable/WorldTravelTargets", "walkable/TravelRoutes", "simulation/gameState", "simulation/content", "simulation/types"]) {
+for (const name of ["walkable/InteractionFeedback", "walkable/PropTargeting", "render/PanelDepthLayers", "render/DayTransition", "walkable/StreetBoundary", "walkable/ControllerVisuals", "walkable/ObjectInspection", "walkable/InteractionIdleHint", "simulation/streetPopulation", "walkable/WorkhousePump", "simulation/campaign", "simulation/campaignConversations", "simulation/fieldwork", "simulation/waterSamples", "walkable/AdditionalHousehold", "walkable/PumpSurveyStop", "walkable/BoardRoom", "simulation/conversations", "walkable/CharacterMotion", "walkable/CharacterIdle", "walkable/InspectableProps", "walkable/PumpAction", "ui/createUi", "ui/DesktopKeyboard", "ui/OutsidePanelDismiss", "render/BroadStreetScene", "walkable/WalkableArea", "walkable/SnowOffice", "walkable/SnowRig", "walkable/SnowCharacter", "walkable/SceneCharacters", "walkable/StreetNewspaper", "audio/Soundscape", "audio/DialogueSpeech", "audio/KokoroSpeech", "audio/voicePreview", "audio/ambience", "walkable/FurnishedRoom", "walkable/BakedRoomLighting", "walkable/RegistrarRoom", "walkable/HouseholdRoom", "walkable/WorkhouseCourtyard", "walkable/ManufactoryRoom", "walkable/BreweryRoom", "walkable/DesktopMovement", "walkable/locomotion", "walkable/VrInput", "walkable/PumpCourtyard", "walkable/WorldTravelTargets", "walkable/TravelRoutes", "simulation/gameState", "simulation/content", "simulation/types"]) {
   const source = await readFile(`src/${name}.ts`, "utf8");
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText
     .replace(/from (["'])(\.\.?\/[^"'.]+)\1/g, 'from "$2.js"');
@@ -1110,9 +1110,9 @@ test('Snow hover accepts either connected controller and hides behind the VR pan
   scene.vrPanelVisible=false;aim.position.y=.7;scene.updateCharacterHoverLabels();assert.equal(label.visible,false,'desk occludes controller aim');
 });
 
-test('Snow idle is continuous across mesh pivots and reduced motion restores the authored pose',async()=>{
+test('Seated survivor idle is continuous across mesh pivots and reduced motion restores the authored pose',async()=>{
   const {CharacterIdle}=await load('walkable/CharacterIdle');
-  const root=await exportedSnow(),actor=root.getObjectByName('Snow_character');
+  const root=await exportedActor('household-characters'),actor=root.getObjectByName('survivor_root');
   const original=actor.children.map(o=>o.matrix.clone());
   const idle=new CharacterIdle(actor,.6,true);
   const shaders=[];
@@ -1132,7 +1132,7 @@ test('Snow idle is continuous across mesh pivots and reduced motion restores the
 test('seated Snow exports only its own meshes with lightmap UVs and a compact asset budget',async()=>{
   const bytes=await readFile('public/models/snow-character.glb');
   const gltf=JSON.parse(bytes.toString('utf8',20,20+bytes.readUInt32LE(12)));
-  const names=gltf.nodes.map(n=>n.name);assert.ok(names.includes('Snow_head'));assert.ok(names.includes('Snow_upper'));
+  const names=gltf.nodes.map(n=>n.name);assert.ok(names.includes('head'));assert.ok(names.includes('spine_03'));
   assert.ok(gltf.nodes.filter(n=>n.mesh!==undefined).every(n=>n.name.startsWith('Snow_')),'reference office is not exported with actor');
   assert.ok(bytes.length<3*1024*1024);
   let triangles=0;
@@ -1147,7 +1147,9 @@ test('MakeHuman Snow embeds its surface textures, uses alpha masks and matches t
   const {createHash}=await import('node:crypto');
   const bytes=await readFile('public/models/snow-character.glb');
   const gltf=JSON.parse(bytes.toString('utf8',20,20+bytes.readUInt32LE(12)));
-  assert.equal(gltf.skins?.length??0,0,'the authoring rig adds no runtime skinning');
+  assert.equal(gltf.skins.length,1);
+  assert.equal(gltf.skins[0].joints.length,53);
+  assert.ok(gltf.nodes.filter(n=>n.mesh!==undefined).every(n=>n.skin===0));
   assert.equal(gltf.images.length,4);
   for(const image of gltf.images) {
     assert.notEqual(image.bufferView,undefined,'surface textures travel with the GLB');
@@ -1166,9 +1168,9 @@ test('MakeHuman Snow embeds its surface textures, uses alpha masks and matches t
 });
 
 
-async function exportedSnow() {
+async function exportedActor(asset='snow-character') {
   const {GLTFLoader}=await import('three/addons/loaders/GLTFLoader.js');
-  const bytes=await readFile('public/models/snow-character.glb');
+  const bytes=await readFile(`public/models/${asset}.glb`);
   // These are geometry checks in Node, without a browser image decoder.
   // Validate actual texture bindings/embedded image bytes separately below.
   const loader=new GLTFLoader();loader.register(()=>({name:'offline-texture-placeholder',loadTexture:async()=>new THREE.Texture()}));
@@ -1177,7 +1179,7 @@ async function exportedSnow() {
 }
 
 test('exported Snow has a clothed torso with real depth across chest and abdomen',async()=>{
-  const root=await exportedSnow(),clothes=[];
+  const root=await exportedActor(),clothes=[];
   root.traverse(o=>{if(o.isMesh&&/Snow_upper_(Coat|Waistcoat|Shirt)/.test(o.name))clothes.push(o);});
   assert.ok(clothes.length>=3);
   for(const height of [.75,.9,1.00])for(const offset of [-.12,0,.12]) {
@@ -1190,7 +1192,7 @@ test('exported Snow has a clothed torso with real depth across chest and abdomen
 });
 
 test('exported Snow palms are flattened and fingers rest just above the desk',async()=>{
-  const root=await exportedSnow(),skin=root.getObjectByName('Snow_upper_Skin');
+  const root=await exportedActor(),skin=root.getObjectByName('Snow_upper_Skin');
   assert.ok(skin?.isMesh);
   for(const side of [-1,1]) {
     const cx=-.65+side*.18,z=-2.28+.535;
@@ -1202,12 +1204,76 @@ test('exported Snow palms are flattened and fingers rest just above the desk',as
     const points=[];skin.updateWorldMatrix(true,false);
     const position=skin.geometry.getAttribute('position');
     for(let i=0;i<position.count;i++) {
-      const p=new THREE.Vector3().fromBufferAttribute(position,i).applyMatrix4(skin.matrixWorld);
+      const p=skin.getVertexPosition(i,new THREE.Vector3()).applyMatrix4(skin.matrixWorld);
       if((p.x+.65)*side>0&&p.z>-1.72)points.push(p);
     }
     assert.ok(points.length>100,'anatomical fingers extend beyond the palm');
     assert.ok(Math.min(...points.map(p=>p.y))>.818,'fingers do not penetrate the desktop');
     assert.ok(Math.max(...points.map(p=>p.y))<.90,'fingers remain close to the desktop');
+  }
+});
+
+test('office rig holds the desk, reaches over the map and settles after an interrupted exchange', async t=>{
+  const {SnowCharacter}=await load('walkable/SnowCharacter');
+  const {GLTFLoader}=await import('three/addons/loaders/GLTFLoader.js');
+  const scene=await exportedActor();
+  t.mock.method(GLTFLoader.prototype,'loadAsync',async()=>({scene}));
+  t.mock.method(THREE.TextureLoader.prototype,'loadAsync',async()=>new THREE.Texture());
+  const snow=new SnowCharacter();
+  await snow.loadVisuals('/');
+  assert.equal(snow.group.userData.characterStatus,'ready');
+  const bones=scene.getObjectsByProperty('isBone',true);
+  const initial=bones.map(b=>b.matrixWorld.clone());
+  const proxy=snow.target.position.clone();
+  const bone=name=>scene.getObjectByName(name);
+  const position=name=>bone(name).getWorldPosition(new THREE.Vector3());
+  const left=position('hand_l'),right=position('hand_r'),foot=position('foot_l');
+  const skin=bone('Snow_upper_Skin'),v=new THREE.Vector3();
+  const focus={viewer:new THREE.Vector3(.9,1.55,-1.1),actor:'john-snow',beat:'snow-introduction/opening',speaking:true};
+  for(let frame=0;frame<=170;frame++){
+    if(frame===90)focus.beat='snow-recap-1/pattern';
+    const time=frame/24;
+    snow.update(time,false,frame<120?focus:undefined);
+    snow.group.updateMatrixWorld(true);
+    assert.ok(foot.distanceTo(position('foot_l'))<1e-6);
+    assert.ok((frame<90?right:left).distanceTo(position(frame<90?'hand_r':'hand_l'))<.0001);
+    if(frame===28){
+      assert.ok(position('hand_l').y>left.y+.11);
+      assert.ok(bone('head').rotation.y>.35);
+    }
+    if(frame===118){
+      assert.ok(position('hand_r').y>right.y+.10);
+      assert.ok(bone('middle_02_r').rotation.x>bone('index_02_r').rotation.x+.5);
+      assert.ok(position('index_03_r').z>-1.53,'extended index reaches the sheet');
+    }
+    if(frame%3===0)for(let i=0;i<skin.geometry.attributes.position.count;i++){
+      skin.getVertexPosition(i,v);
+      if(v.z>-1.72)assert.ok(v.y>(v.z > -1.53 ? .844 : .818),'no desk or map penetration');
+    }
+  }
+  assert.ok(right.distanceTo(position('hand_r'))<.0001);
+  assert.deepEqual(snow.target.position,proxy);
+  snow.update(8,true,focus);
+  snow.group.updateMatrixWorld(true);
+  bones.forEach((b,i)=>assert.deepEqual(b.matrixWorld.elements,initial[i].elements));
+});
+
+test('all eleven Snow batches use normalized weights and valid joint indices',async()=>{
+  const scene=await exportedActor();
+  const meshes=scene.getObjectsByProperty('isSkinnedMesh',true);
+  assert.equal(meshes.length,11);
+  for(const mesh of meshes){
+    const {skinWeight,skinIndex,position}=mesh.geometry.attributes;
+    assert.equal(skinWeight.count,position.count);
+    assert.equal(skinIndex.count,position.count);
+    for(let i=0;i<position.count;i++){
+      let sum=0;
+      for(let k=0;k<4;k++){
+        assert.ok(skinIndex.getComponent(i,k)<mesh.skeleton.bones.length);
+        sum+=skinWeight.getComponent(i,k);
+      }
+      assert.ok(Math.abs(sum-1)<1e-6);
+    }
   }
 });
 

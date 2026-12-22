@@ -48,8 +48,10 @@ while the dialogue clip plays. Sound settings samples do not animate anyone.
 
 `CharacterIdle.ts` calculates rotations once per actor and applies them in a
 common coordinate system across the meshes, using the model's own neck height.
-Feet and interaction proxies stay fixed. This pass uses the existing models
-without runtime skeletons or lip sync.
+Feet and interaction proxies stay fixed. The office version of Snow uses a separate
+[seated skeleton](../assets/snow-character/SOURCE.md) with the same attention
+cues. The Board figure and other characters retain shader motion. There is no
+lip sync.
 
 ## Assets and reproduction
 

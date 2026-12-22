@@ -1,9 +1,9 @@
 {
-  "version": 5,
+  "version": 6,
   "anatomicalBase": "MakeHuman hm08 / MPFB",
   "authoringSource": "snow-source.blend",
   "sourceSha256": "b7045fab565bcc5e5f21b2cdb229fd20347d9c8a14166a4488d258ee289217c2",
-  "runtimeSkeleton": false,
+  "runtimeSkeleton": true,
   "triangles": 29840,
   "materialBatches": 11,
   "bakedLighting": {
@@ -16,5 +16,7 @@
     ]
   },
   "interpretive": true,
-  "reference": "https://epi-snow.ph.ucla.edu/Stream1_introduction_b.html"
+  "reference": "https://epi-snow.ph.ucla.edu/Stream1_introduction_b.html",
+  "joints": 53,
+  "glbBytes": 2893932
 }
