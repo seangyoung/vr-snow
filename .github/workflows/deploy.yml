@@ -19,7 +19,7 @@ concurrency:
 # Publish only this reviewed codex/kokoro-preview revision alongside main.
 # Update the pin to replace the experiment, or remove it to retire the preview.
 env:
-  KOKORO_PREVIEW: 0bbb9018c455517c334ed290c4602bbfeb8c85fa
+  KOKORO_PREVIEW: fc28f598eb9e4fad19eb9f022049027adc7fe002
 
 jobs:
   build:
