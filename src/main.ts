@@ -74,15 +74,15 @@ scene.onWorldTravel = (locationId) => ui.beginTravel(locationId);
 scene.onMotionLookChange = () => ui.render();
 
 gameState.onChange(() => {
-  if (!gameState.startupOpen && gameState.dayIntroOpen && gameState.day===1) {
-    const intro=conversations.find(item=>item.id==="snow-introduction")!;
-    sound.prepareOpening(intro.beats.find(beat=>beat.id===intro.start)!.text);
-  }
   const nextCount=gameState.getCollectedEvidence().length;
   if(nextCount>evidenceCount)sound.effect("evidence");
   evidenceCount=nextCount;
   ui.render();
   const currentLocationId = gameState.getCurrentLocation().id;
+  if (!gameState.startupOpen && gameState.dayIntroOpen) {
+    const id=gameState.day===1 ? "snow-introduction" : "snow-day-"+gameState.day;
+    sound.prepareOpening(conversations.find(item=>item.id===id)!);
+  }
   if (currentLocationId !== lastLocationId || lastFieldworkTravel !== gameState.fieldworkTravelRevision) {
     lastFieldworkTravel = gameState.fieldworkTravelRevision;
     lastLocationId = currentLocationId;

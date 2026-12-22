@@ -24,7 +24,6 @@ async function initialize() {
 
 const voices = new Map<Voice, Float32Array>();
 let engine: ReturnType<typeof initialize> | undefined;
-let opening: {text:string; voice:Voice; rate:number; samples:Float32Array} | undefined;
 let latest = -1;
 let queue = Promise.resolve();
 self.onmessage = ({data}: MessageEvent<Request | null>) => {
@@ -43,32 +42,20 @@ self.onmessage = ({data}: MessageEvent<Request | null>) => {
       if (voice.length !== 510 * 256) throw Error("Invalid voice data");
       voices.set(data.voice, voice);
     }
-    for (const [index, tokens] of sentences.entries()) {
-      if (latest !== data.id) return;
-      const last = index===sentences.length-1;
-      if (!index && opening && opening.text===data.text && opening.voice===data.voice && opening.rate===data.rate) {
-        const samples = opening.samples;
-        opening = undefined;
-        self.postMessage({id:data.id,samples,last} satisfies Result, {transfer:[samples.buffer]});
-        continue;
-      }
-      const offset = Math.min(tokens.length, 509) * 256;
-      const { waveform } = await session.run({
-        input_ids: new Tensor("int64", BigInt64Array.from([0,...tokens,0], BigInt), [1,tokens.length+2]),
-        style: new Tensor("float32", voice.slice(offset,offset+256), [1,256]),
-        speed: new Tensor("float32", [data.rate], [1]),
-      });
-      const samples = waveform.data;
-      if (!(samples instanceof Float32Array) || !samples.length || !samples.every(Number.isFinite)) {
-        throw Error("Invalid audio");
-      }
-      if (!data.id) {
-        opening={...data,samples};
-        return;
-      }
-      self.postMessage({id:data.id, samples, last} satisfies Result, {transfer:[samples.buffer]});
-      // Let cancellation messages through between sentences even on a single CPU thread.
-      await new Promise(resolve => setTimeout(resolve, 0));
+    if (latest !== data.id) return;
+    const tokens = sentences[data.index];
+    if (!tokens) throw Error("Missing speech segment");
+    const last = data.index===sentences.length-1;
+    const offset = Math.min(tokens.length, 509) * 256;
+    const { waveform } = await session.run({
+      input_ids: new Tensor("int64", BigInt64Array.from([0,...tokens,0], BigInt), [1,tokens.length+2]),
+      style: new Tensor("float32", voice.slice(offset,offset+256), [1,256]),
+      speed: new Tensor("float32", [data.rate], [1]),
+    });
+    const samples = waveform.data;
+    if (!(samples instanceof Float32Array) || !samples.length || !samples.every(Number.isFinite)) {
+      throw Error("Invalid audio");
     }
+    self.postMessage({id:data.id, samples, last} satisfies Result, {transfer:[samples.buffer]});
   }).catch(error => self.postMessage({id:data.id, error:String(error)} satisfies Result));
 };

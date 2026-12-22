@@ -4053,13 +4053,13 @@ test('Kokoro rejects late sentences, schedules consecutive audio, and replays ca
   speech.speak(line,.8,assert.fail);speech.stop();speech.receive(sentence);
   assert.equal(c.sources.length,0);
   speech.speak(line,.8,assert.fail);
-  speech.receive({...sentence,id:2});speech.receive({...sentence,id:2,last:true});
+  speech.receive({...sentence,id:2});speech.receive({...sentence,id:3,last:true});
   assert.deepEqual(c.sources.map(s=>s.startAt),[1,2]);
   speech.stop();
   assert.ok(c.sources.every(s=>s.stopped));
   speech.speak(line,.4,assert.fail);
   assert.equal(c.sources.length,4);
-  assert.equal(messages.filter(Boolean).length,2);
+  assert.equal(messages.filter(Boolean).length,3);
   assert.equal(c.gains.at(-1).gain.value,.4);
   speech.dispose();
 });
@@ -4073,4 +4073,145 @@ test('a failed preview turn uses a labeled Flite fallback until Kokoro is retrie
   assert.equal(lines[0].voice,'slt');
   speech.select('Kokoro');
   assert.equal(speech.voiceLabel,'Kokoro');
+});
+
+test('looking ahead follows the actual conversation graph without changing the inquiry',()=>{
+  const game=new GameState();
+  game.dismissDayIntroduction();game.inspectHotspot('john-snow');
+  const before=game.serializeSave(),view=game.getConversationView();
+  const replies=game.getSpokenReplies();
+  assert.equal(replies.length,3);
+  assert.ok(replies[0].text.startsWith('Begin with the death returns'));
+  assert.ok(replies[1].text.startsWith('Then we must'));
+  assert.ok(replies[2].text.startsWith('Yes, I gave'));
+  assert.deepEqual(game.getConversationView(),view);
+  assert.equal(game.serializeSave(),before);
+  game.chooseConversation('opening','doubt');
+  assert.equal(game.getConversationView().text,replies[1].text);
+  for(const hypothesis of ['waterborne','miasma']){
+    const hearing=reviewGame();
+    hearing.selectHypothesis(hypothesis);hearing.attendBoardMeeting();hearing.beginHearing();
+    assert.equal(hearing.getSpokenReplies().length,2,'converging branches share a reply');
+    for(let i=0;i<18;i++){
+      const beat=hearing.getConversationView();
+      const saved=hearing.serializeSave();
+      const [reply]=hearing.getSpokenReplies();
+      assert.equal(hearing.serializeSave(),saved);
+      if (!beat.choices.length) {assert.equal(reply,undefined);break;}
+      hearing.chooseConversation(beat.beatId,beat.choices[0].id);
+      assert.equal(reply.text,hearing.getConversationView().text);
+      assert.equal(reply.actorId,hearing.getConversationView().actorId);
+    }
+    assert.ok(hearing.boardPresented);
+  }
+});
+
+test('map narration lookahead leaves the marker and recorded observations untouched',()=>{
+  const game=gameAtDay(3,true);game.resumePumpComparison();
+  for (const action of ['trace','mark','next','trace','mark','finish','discuss']) {
+    const saved=game.serializeSave();
+    const [reply]=game.getSpokenReplies();
+    assert.equal(game.serializeSave(),saved);
+    if(action==='mark')game.movePumpMarker(.5);
+    assert.ok(game.advancePumpComparison(action));
+    assert.equal(reply.text,game.getFieldworkView()?.guided.text ?? game.getConversationView()?.text);
+  }
+});
+
+test('Kokoro prepares choices silently in rounds and promotes partially ready speech immediately',async()=>{
+  const {KokoroSpeech}=await load("audio/KokoroSpeech");
+  const speech=new KokoroSpeech(),c=fakeAudioContext(),jobs=[];
+  speech.connect(c,c.createGain());
+  speech.worker={postMessage:data=>jobs.push(data),terminate(){}};
+  const make=text=>({text,voice:'bm_fable',rate:1});
+  const [current,a,b,d]=['question','answer 1','answer 2','answer 3'].map(make);
+  const finish=(last=true)=>speech.receive({id:jobs.at(-1).id,samples:new Float32Array(24000),last});
+  speech.speak(current,.8,assert.fail,[a,b,a,d]);
+  finish(false);finish(true);
+  assert.equal(c.sources.length,2);
+  finish(false);finish(false);finish(false);
+  assert.deepEqual(jobs.map(j=>[j.text,j.index]),[
+    ['question',0],['question',1],['answer 1',0],['answer 2',0],['answer 3',0],['answer 1',1],
+  ]);
+  assert.equal(c.sources.length,2,'no alternative has played');
+  const stale=jobs.at(-1).id;
+  speech.speak(b,.4,assert.fail);
+  assert.equal(c.sources.length,3,'prepared first sentence starts on selection');
+  assert.ok(c.sources.slice(0,2).every(s=>s.stopped));
+  assert.equal(jobs.at(-2),null);
+  assert.equal(jobs.at(-1).text,b.text);
+  assert.equal(jobs.at(-1).index,1);
+  speech.receive({id:stale,samples:new Float32Array(24000),last:true});
+  assert.equal(c.sources.length,3);
+  finish();
+  assert.equal(c.sources.length,4);
+  assert.equal(c.sources.at(-1).startAt,2);
+  speech.dispose();
+});
+
+test('Kokoro adopts an in-flight reply, ignores speculative failures and cancels on dismissal',async()=>{
+  const {KokoroSpeech}=await load("audio/KokoroSpeech");
+  const speech=new KokoroSpeech(),c=fakeAudioContext(),jobs=[];
+  speech.connect(c,c.createGain());
+  speech.worker={postMessage:data=>jobs.push(data),terminate(){}};
+  const [intro,a,b]=['question','answer 1','answer 2'].map(text=>({text,voice:'bf_emma',rate:1}));
+  const finish=id=>speech.receive({id,samples:new Float32Array(24000),last:true});
+  speech.prepare(intro);
+  speech.speak(intro,.8,assert.fail,[a,b]);assert.equal(jobs.length,1);
+  finish(jobs[0].id);
+  speech.receive({id:jobs[1].id,error:'missing reply'});
+  assert.equal(jobs.at(-1).text,b.text);
+  speech.speak(b,.8,assert.fail,[a]);assert.equal(jobs.length,3);
+  finish(jobs[2].id);
+  assert.equal(c.sources.length,2);
+  const stale=jobs.at(-1).id;
+  speech.stop();
+  assert.equal(jobs.at(-1),null);
+  finish(stale);
+  assert.equal(c.sources.length,2);
+  speech.speak({...b,voice:'bf_lily'},.8,assert.fail);
+  assert.equal(c.sources.length,2,'different actor gets a fresh recording');
+  speech.dispose();
+});
+
+test('each daily briefing can warm up silently, reuse the opening and keep working on its first reply',async()=>{
+  for(const id of ['snow-introduction','snow-day-2','snow-day-3']){
+    const speech=new DialogueSpeech(),c=fakeAudioContext(),jobs=[];
+    speech.kokoro.worker={postMessage:data=>jobs.push(data),terminate(){}};
+    speech.select('Kokoro');
+    speech.connect(c,c.createGain());
+    const intro=conversations.find(c=>c.id===id);
+    speech.prepareOpening(intro);
+    const finish=()=>speech.kokoro.receive({id:jobs.at(-1).id,samples:new Float32Array(24000),last:true});
+    finish();
+    assert.equal(c.sources.length,0);
+    assert.equal(jobs[1].text,intro.beats.find(b=>b.id===intro.beats.find(b=>b.id===intro.start).choices[0].next).text);
+    const game=new GameState();game.conversations.open(id);
+    speech.kokoro.speak(jobs[0],.8,assert.fail,game.getSpokenReplies().map(({text})=>({...jobs[0],text})));
+    assert.equal(c.sources.length,1);
+    assert.equal(jobs.length,2);
+    finish();
+    assert.equal(c.sources.length,1);
+    speech.dispose();
+  }
+});
+
+test('both sample orders predict the comparison without collecting a sample early',()=>{
+  for (const order of [['workhouse','broad-street'],['broad-street','workhouse']]){
+    const game=gameAtDay(2);
+    for(const location of order){
+      assert.ok(game.travelToLocation(location).traveled);
+      game.recordPumpedWater(location);
+      game.inspectHotspot(location+'-pump');
+      assert.ok(game.getConversationView());
+      while(!game.getConversationView().complete){
+        const beat=game.getConversationView(),before=game.serializeSave();
+        const [next]=game.getSpokenReplies();
+        assert.equal(game.serializeSave(),before);
+        game.chooseConversation(beat.beatId,beat.choices[0].id);
+        assert.equal(game.getConversationView().text,next.text);
+      }
+      game.closeDialogue();
+    }
+  }
 });

@@ -1,10 +1,10 @@
 import { KokoroSpeech } from "./KokoroSpeech";
-import { cast as kokoroCast, samples, spokenText, type Engine } from "./voicePreview";
-import type { ActorId } from "../simulation/conversations";
+import { cast as kokoroCast, samples, spokenText, type Engine, type Turn } from "./voicePreview";
+import type { ActorId, ConversationDefinition } from "../simulation/conversations";
 import type { GameState } from "../simulation/gameState";
 import { LocalSpeech } from "./LocalSpeech";
 
-type DialogueSource = Pick<GameState, "getConversationView" | "getFieldworkView">;
+type DialogueSource = Pick<GameState, "getConversationView" | "getFieldworkView" | "getSpokenReplies">;
 type Line = { actor: ActorId; beat: string; text: string };
 
 function currentLine(game: DialogueSource): Line | undefined {
@@ -78,6 +78,10 @@ function chooseVoice(voices: SpeechSynthesisVoice[], actor: ActorId) {
   return pool[slot % pool.length];
 }
 
+function turn(actor: ActorId, text: string): Turn {
+  return {voice:kokoroCast[actor],text:spokenText(text),rate:deliveries[actor].rate};
+}
+
 function browserSpeech(): SpeechSynthesis | undefined {
   try {
     if (typeof SpeechSynthesisUtterance !== "undefined") return window.speechSynthesis;
@@ -100,6 +104,16 @@ export class DialogueSpeech {
     this.stop();
     this.engine = engine;
     this.failed = false;
+  }
+
+  prepareOpening(intro: ConversationDefinition): void {
+    if (this.engine !== "Kokoro" || this.failed) return;
+    const first = intro.beats.find(beat => beat.id === intro.start)!;
+    const replies = first.choices.map(choice => {
+      const beat = intro.beats.find(item => item.id === choice.next)!;
+      return turn(beat.actorId ?? intro.actorId,beat.text);
+    });
+    this.kokoro.prepare(turn(first.actorId ?? intro.actorId,first.text),replies);
   }
 
   sample(actor: keyof typeof samples, volume: number): void {
@@ -128,11 +142,12 @@ export class DialogueSpeech {
   show(game: DialogueSource | undefined, volume: number): void {
     const line = game && volume > 0 && this.supported ? currentLine(game) : undefined;
     if (this.line?.beat === line?.beat && this.line?.actor === line?.actor && this.line?.text === line?.text) return;
-    this.stop();
-    if (line) this.read(line,volume);
+    // Let Kokoro adopt an in-flight answer when the player selects it.
+    if (!line || this.engine !== "Kokoro" || this.failed) this.stop();
+    if (line) this.read(line,volume,game);
   }
 
-  private read(line: Line, volume: number): void {
+  private read(line: Line, volume: number, game?: DialogueSource): void {
     this.line = line;
     const { cast, slot, rate, pitch } = deliveries[line.actor];
     const fallback = (text: string) => {
@@ -142,13 +157,14 @@ export class DialogueSpeech {
       this.local.speak(text, cast === "women" ? "slt" : slot % 2 ? "rms" : "awb", pitch, rate, volume);
     };
     if (this.engine === "Kokoro" && !this.failed) {
-      const text = spokenText(line.text);
-      return this.kokoro.speak({voice:kokoroCast[line.actor],text,rate}, volume, () => {
+      const current = turn(line.actor,line.text);
+      const replies = game?.getSpokenReplies().map(reply => turn(reply.actorId,reply.text)) ?? [];
+      return this.kokoro.speak(current, volume, () => {
         if (this.line !== line) return;
         this.failed = true;
-        fallback(text);
+        fallback(current.text);
         this.kokoro.onChange?.();
-      });
+      }, replies);
     }
     if (this.engine || !this.synth || this.useLocal) return fallback(spokenText(line.text));
     let voice = this.voices.get(line.actor);

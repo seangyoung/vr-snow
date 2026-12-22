@@ -1,17 +1,22 @@
-import type { Request, Result } from "./voicePreview";
+import type { Request, Result, Turn } from "./voicePreview";
 
-type Turn = Omit<Request, "id">;
-type Pending = { id: number; key: string; audio: AudioBuffer[]; volume: number; fallback: () => void };
+type Clip = { turn: Turn; audio: AudioBuffer[]; complete: boolean };
+type Playback = { clip: Clip; volume: number; fallback: () => void; scheduled: number };
+const keyOf = ({voice,rate,text}: Turn) => JSON.stringify([voice,rate,text]);
 
+/** One inference at a time. Prepared clips are silent until selected for playback. */
 export class KokoroSpeech {
   private worker?: Worker;
   private output?: { context: AudioContext; gain: GainNode };
   private sequence = 0;
-  private pending?: Pending;
+  private job?: { id: number; clip: Clip };
+  private active?: Playback;
+  private replies: Clip[] = [];
+  private opening?: Clip;
   private timer?: ReturnType<typeof setTimeout>;
   private sources = new Set<AudioBufferSourceNode>();
   private nextStart = 0;
-  private cache = new Map<string, AudioBuffer[]>();
+  private cache = new Map<string, Clip>();
   private ready = false;
   status = "";
   onChange?: () => void;
@@ -37,58 +42,88 @@ export class KokoroSpeech {
     return this.worker;
   }
 
-  prepare(turn: Turn): void {
-    if (this.worker || !this.output) return;
-    try {
-      // Request zero precomputes the first sentence without scheduling any playback.
-      this.getWorker().postMessage({...turn,id:0} satisfies Request);
-    } catch (error) { this.fail(error); }
+  private clip(turn: Turn): Clip {
+    const key = keyOf(turn);
+    const clip = this.cache.get(key) ?? {turn,audio:[],complete:false};
+    this.cache.delete(key);
+    if (this.cache.size >= 8) this.cache.delete(this.cache.keys().next().value!);
+    this.cache.set(key,clip);
+    return clip;
   }
 
-  speak(turn: Turn, volume: number, fallback: () => void): void {
+  prepare(turn: Turn, replies: Turn[] = []): void {
+    if (this.job || this.active || !this.output) return;
+    // Use time in the office for the whole introduction before its branches.
+    this.opening = this.clip(turn);
+    this.replies = replies.map(reply => this.clip(reply));
+    this.pump();
+  }
+
+  speak(turn: Turn, volume: number, fallback: () => void, replies: Turn[] = []): void {
     if (!this.output) return fallback();
-    const key = JSON.stringify(turn);
-    const id = ++this.sequence;
-    this.pending = {id,key,audio:[],volume,fallback};
-    try {
-      const cached = this.cache.get(key);
-      if (cached) {
-        for (const buffer of cached) this.play(buffer, volume);
-        this.pending = undefined;
-        return;
-      }
-      const worker = this.getWorker();
-      this.update(this.ready ? "Preparing…" : "Loading…");
-      worker.postMessage({...turn,id} satisfies Request);
-      this.watch(id, this.ready ? 60000 : 120000);
-    } catch (error) { this.fail(error); }
+    this.stopPlayback();
+    const clip = this.clip(turn);
+    this.active = {clip,volume,fallback,scheduled:0};
+    this.replies = [...new Set(replies.map(reply => this.clip(reply)))].filter(item => item !== clip);
+    // Promote an in-flight match. Discard other branches before requesting more audio.
+    // A cached opening may already have started preparing one of its options.
+    if (this.job && this.job.clip !== clip && !(clip.complete && this.replies.includes(this.job.clip))) {
+      this.cancelJob();
+    }
+    this.pump();
   }
 
-  private watch(id: number, ms: number): void {
-    clearTimeout(this.timer);
-    this.timer = setTimeout(() => {
-      if (this.pending?.id === id) this.fail("Speech timed out");
-    }, ms);
+  private pump(): void {
+    try {
+      const playing = this.active;
+      if (playing) {
+        // Only this path schedules audio. Even a partial hit can start immediately
+        // while the worker is still finishing a different sentence.
+        const {audio,complete} = playing.clip;
+        while (playing.scheduled < audio.length) this.play(audio[playing.scheduled++],playing.volume);
+        this.update(audio.length ? "" : this.ready ? "Preparing…" : "Loading…");
+        if (complete) this.active = undefined;
+      }
+      if (this.job) return;
+
+      // Finish current speech first. Then request one sentence per answer, in
+      // choice order, before starting any answer's second sentence.
+      let next = this.active?.clip ?? (this.opening?.complete ? undefined : this.opening);
+      if (!next) {
+        for (const reply of this.replies) {
+          if (!reply.complete && (!next || reply.audio.length < next.audio.length)) next=reply;
+        }
+      }
+      if (!next) return;
+      const id = ++this.sequence;
+      this.job = {id,clip:next};
+      this.getWorker().postMessage({...next.turn,id,index:next.audio.length} satisfies Request);
+      this.timer = setTimeout(() => {
+        if (this.job?.id === id) this.fail("Speech timed out");
+      },this.ready ? 60000 : 120000);
+    } catch (error) { this.fail(error); }
   }
 
   private receive(result: Result): void {
-    const turn = this.pending;
-    if (!turn || turn.id !== result.id || !this.output) return;
-    if ("error" in result) return this.fail(result.error);
+    if (result.id !== this.job?.id || !this.output) return;
+    clearTimeout(this.timer);
+    const {clip} = this.job;
+    this.job = undefined;
+    if ("error" in result) {
+      if (this.active) return this.fail(result.error);
+      // A speculative failure must never switch the player to Flite.
+      if (clip === this.opening) this.opening = undefined;
+      this.replies = this.replies.filter(item => item !== clip);
+      this.pump();
+      return;
+    }
     try {
       const buffer = this.output.context.createBuffer(1,result.samples.length,24000);
       buffer.getChannelData(0).set(result.samples);
-      turn.audio.push(buffer);
-      this.play(buffer,turn.volume);
+      clip.audio.push(buffer);
+      clip.complete = result.last;
       this.ready = true;
-      this.update("");
-      if (result.last) {
-        clearTimeout(this.timer);
-        this.pending = undefined;
-        // Bound the cache for standalone headsets. Retain the most recent turns for A/B replay.
-        if (this.cache.size >= 8) this.cache.delete(this.cache.keys().next().value!);
-        this.cache.set(turn.key,turn.audio);
-      } else this.watch(turn.id,60000);
+      this.pump();
     } catch (error) { this.fail(error); }
   }
 
@@ -107,22 +142,38 @@ export class KokoroSpeech {
 
   private fail(error: unknown): void {
     console.warn("Kokoro playback failed",error);
-    const fallback = this.pending?.fallback;
-    this.stop();
+    const fallback = this.active?.fallback;
+    this.cancelJob();
+    this.opening = undefined;
+    this.replies = [];
     this.worker?.terminate();
     this.worker = undefined;
     this.ready = false;
-    fallback?.();
+    if (fallback) {
+      this.stopPlayback();
+      fallback();
+    }
   }
 
-  stop(): void {
+  private cancelJob(): void {
     clearTimeout(this.timer);
-    if (this.pending) this.worker?.postMessage(null);
-    this.pending = undefined;
+    if (this.job) this.worker?.postMessage(null);
+    this.job = undefined;
+  }
+
+  private stopPlayback(): void {
+    this.opening = undefined;
+    this.active = undefined;
     for (const source of this.sources) source.stop();
     this.sources.clear();
     this.nextStart = 0;
     this.update("");
+  }
+
+  stop(): void {
+    this.cancelJob();
+    this.replies = [];
+    this.stopPlayback();
   }
 
   dispose(): void {

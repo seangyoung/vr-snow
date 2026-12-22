@@ -1,4 +1,5 @@
-import { cast, spokenText, type Engine, type samples } from "./voicePreview";
+import type { ConversationDefinition } from "../simulation/conversations";
+import type { Engine, samples } from "./voicePreview";
 import { ambienceProfiles, clipGroups, type AmbientEvent, type ClipGroup, type SoundPoint } from "./ambience";
 import { DialogueSpeech } from "./DialogueSpeech";
 import type { GameState } from "../simulation/gameState";
@@ -99,9 +100,9 @@ export class Soundscape implements SoundControls {
     this.speech.select(this.engine);
     this.speech.kokoro.onChange = onChange;
   }
-  prepareOpening(text: string): void {
-    if (this.engine==="Kokoro" && !this.settings.muted && this.settings.dialogue && !this.hidden)
-      this.speech.kokoro.prepare({voice:cast["john-snow"],text:spokenText(text),rate:.95});
+  prepareOpening(intro: ConversationDefinition): void {
+    if (!this.settings.muted && this.settings.dialogue && !this.hidden && !this.disposed)
+      this.speech.prepareOpening(intro);
   }
   changeVoice(engine: Engine): void {
     this.speech.select(engine);

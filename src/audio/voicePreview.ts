@@ -13,7 +13,8 @@ export const cast = {
 
 export type Voice = typeof cast[ActorId];
 export type Engine = "Kokoro" | "Flite";
-export type Request = { id: number; voice: Voice; text: string; rate: number };
+export type Turn = { voice: Voice; text: string; rate: number };
+export type Request = Turn & { id: number; index: number };
 export type Result = { id: number; samples: Float32Array; last: boolean } | { id: number; error: string };
 export const samples = {
   "john-snow": "I suspect the Cholera is water-borne. Will you help me find its source?",
