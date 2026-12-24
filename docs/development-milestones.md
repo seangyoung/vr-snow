@@ -113,3 +113,16 @@ controls remains separate. This is a development record, not a new packaged
 milestone release. After verified deployment, the temporary feature branch is
 retired and development resumes on `main`; substantial future changes may use
 short-lived branches when needed.
+
+## Skeletal animation across the cast
+
+The seated [office Snow prototype](https://github.com/seangyoung/vr-snow/commit/fa1b0a2fa73aef8286c873fad1f148ac8b34d059)
+introduced joint-based gestures and hand placement at the desk. The
+[full cast revision](https://github.com/seangyoung/vr-snow/commit/c671fa60d099b4a686a3b1c2f8927038001e56d0)
+extended the technique to the other scenes, including paired street conversations,
+Board reactions and small movements from the resting patient. Both revisions
+were reviewed on Quest before promotion. For a before-and-after comparison,
+use the [earlier character motion build](https://github.com/seangyoung/vr-snow/commit/5b5c85634a6dedcb6840d980a25cccbd67f07015).
+
+The former skeletal preview redirects to the main app and carries over a saved
+inquiry only when the main app has no save in that browser.

@@ -160,3 +160,6 @@ for ob in objects:ob.select_set(True)
 bpy.ops.export_scene.gltf(filepath=str(ROOT/f'public/models/{asset}.glb'),export_format='GLB',use_selection=True,export_yup=True,export_cameras=False,export_lights=False,export_vertex_color='ACTIVE',export_all_vertex_colors=False)
 summary={'scene':key,'actors':config['actors'],'anatomicalBase':'MakeHuman hm08 / MPFB','sources':sources,'runtimeSkeleton':False,'triangles':triangles,'materialBatches':sum(ob.type=='MESH' for ob in objects),'bakedLighting':report,'interpretive':True}
 (folder/'build-report.json').write_text(json.dumps(summary,indent=2)+'\n');print('CHARACTERS',summary)
+
+from skin_snow import bind_scene
+bind_scene(asset)

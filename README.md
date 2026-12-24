@@ -24,7 +24,7 @@ Open the local Vite URL, usually `http://127.0.0.1:5173/`.
 ## Published App and Development History
 
 The current app is published from `main` at <https://seangyoung.github.io/vr-snow/>.
-The former `/vr-snow/walkable/`, `/vr-snow/preview/inquiry/` and `/vr-snow/preview/kokoro/` addresses redirect there. Following a preview link carries over that preview’s progress if the main app has no saved inquiry. Pushes to `main` run the interaction tests, production build, audio, redirect and web app checks before deployment. Pull requests run the same checks without publishing.
+The former `/vr-snow/walkable/`, `/vr-snow/preview/inquiry/`, `/vr-snow/preview/kokoro/` and `/vr-snow/preview/skeletal-snow/` addresses redirect there. Following a preview link carries over that preview’s progress if the main app has no saved inquiry. Pushes to `main` run the interaction tests, production build, audio, redirect and web app checks before deployment. Pull requests run the same checks without publishing.
 
 Earlier experiences are frozen milestones, not maintained branches. See the [development milestone record](docs/development-milestones.md) for named source tags, downloadable runnable snapshots, presentation screenshots and reproduction instructions.
 

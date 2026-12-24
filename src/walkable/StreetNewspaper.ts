@@ -9,7 +9,7 @@ export function createStreetNewspaper(): THREE.Group {
   // The upper folded edge sits between thumb and fingers; the sheet hangs clear.
   paper.position.set(.281,.825,.045);
   paper.rotation.y = Math.PI / 2;
-  const texture = typeof document === 'undefined' ? undefined : newspaperTexture();
+  const texture = typeof document === 'undefined' ? null : newspaperTexture();
   const material = new THREE.MeshBasicMaterial({map:texture,color:0xc7bba2,side:THREE.FrontSide});
   const geometry = new THREE.PlaneGeometry(.25,.34,8,1);
   const positions = geometry.attributes.position;

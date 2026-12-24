@@ -49,6 +49,8 @@ function bearingTo(x: number, z: number, facing: number): number {
 }
 
 export class CharacterMotion {
+  // Shared timing keeps the arms in step with the speaker's nods.
+  exchangeAge?: number;
   yaw = 0;
   pitch = 0;
   roll = 0;
@@ -71,6 +73,7 @@ export class CharacterMotion {
 
   update(time: number, origin: Point, facing: number, eyeHeight: number,
          focus?: CharacterFocus, companion?: Point, day = 1): void {
+    this.exchangeAge = undefined;
     const dt = clamp(time - (this.lastTime ?? time), 0, .1);
     const reset = this.lastTime === undefined || time - this.lastTime > 1;
     if (reset) {
@@ -139,6 +142,11 @@ export class CharacterMotion {
           yaw = MathUtils.lerp(yaw,clamp(towardEdward,-1,1),listening);
         }
       }
+    } else if (this.id === "factory-assistant" && actor === "factory-worker") {
+      // The worker is to the assistant's left across the benches.
+      yaw = -.29;
+      pitch = .11;
+      emphasis = .62*pulse(cycle, 4, .54);
     } else if (companion && (boardListener || this.partner)) {
       const target = bearingTo(companion.x-origin.x, companion.z-origin.z, facing);
       if (boardListener) {
@@ -159,6 +167,7 @@ export class CharacterMotion {
         yaw = clamp(target,-1.04,1.04) * (1-.78*pause);
         pitch = .12 * pause;
         if (actor !== this.partner) {
+          if (speaking) this.exchangeAge = beat;
           emphasis = speaking ? .9*pulse(beat,1,.42)+.7*pulse(beat,3.65,.35)
             : pulse(beat,2.06,.36)+.58*pulse(beat,2.63,.29);
           tilt = speaking ? -.07*Math.sin(beat*1.5) : .07;

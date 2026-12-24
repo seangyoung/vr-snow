@@ -1,14 +1,16 @@
 # Witness figures and Broad Street residents
 
-Seven MakeHuman-based figures accompany the portrait-inspired Snow model:
+The nine cast files contain 20 full-body figures. The seated office Snow and the resting patient have separate models.
 
 | Scene | Figure and visual identity |
 | --- | --- |
 | Registrar | Standing registrar with a long, lean face, receding hair and older skin detail |
-| Household | Seated adult survivor with softer cheeks, brown eyes, swept-back hair and a low bun; plain long dress |
+| Households | A seated daughter beside her sick father, a householder in a green coat and a third witness in blue |
 | Workhouse | Standing steward at the courtyard doorway with a ledger, broader jaw and nose, fuller cheeks and grey hair |
 | Brewery | Two standing owners beside the side-wall accounts table. Edward has a rounder, mature face and fuller swept hair; John has a longer, younger face and narrower nose |
-| Broad Street | One broad-jawed resident with fuller dark hair and one older, leaner resident with a receding hairline |
+| Broad Street | Whitehead, the shopkeeper, neighbor, seamstress, laundress, porter and messenger |
+| Manufactory | A worker and an assistant beside the benches |
+| Board | A seated chair, tradesman and guardian, with Snow standing |
 
 These are interpretive characters, not verified likenesses. The household witness
 remains a composite, and the Huggins names come from the authored interview rather
@@ -46,14 +48,18 @@ At the hearing, other members turn toward the current speaker.
 an acknowledgment even with audio muted. Further speaking gestures last only
 while the dialogue clip plays. Sound settings samples do not animate anyone.
 
-`CharacterIdle.ts` calculates rotations once per actor and applies them in a
-common coordinate system across the meshes, using the model's own neck height.
-Feet and interaction proxies stay fixed. This pass uses the existing models
-without runtime skeletons or lip sync.
+`SceneRig.ts` applies those cues to the spine, neck, shoulders, arms and hands.
+Whitehead shakes his head when objecting. The daughter turns toward the bed,
+the steward looks toward the courtyard pump and the shopkeeper glances at the
+newspaper. `SeatedArm.ts` solves elbow positions from the shoulder and wrist
+so seated hands can stay on a lap or on Snow's desk as the torso turns.
+The resting patient has a two-joint neck and head rig and a breathing coverlet.
+Feet and selection targets stay fixed. `CharacterIdle.ts` handles cached static
+models. There is no lip sync.
 
 ## Assets and reproduction
 
-The [authored source guide](../assets/scene-people/SOURCE.md) documents the seven
+The [authored source guide](../assets/scene-people/SOURCE.md) documents the
 editable Blender files, appearance profiles, licensing and build commands.
 `build_scene_characters.py` exports those saved sources without regenerating them.
 The [Snow source](../assets/snow-character/SOURCE.md) remains separately authored.
@@ -68,7 +74,7 @@ fingers, with hands placed beside thighs or against laps and tables. Men's stock
 are replaced with high waistcoats and cravats. These are period-inspired wardrobe
 adaptations, not verified possessions or institutional uniforms.
 
-Each scene retains a 1024-square light atlas and a 256-by-128 reflection capture.
+The street cast uses a 2048-square lighting atlas. Other casts use 1024-square atlases. Each has a 256-by-128 reflection capture.
 The embedded skin, eye, brow and hair textures add memory compared with the old
 vertex-color figures. Every actor stays below 30,000 triangles, 12 mesh batches,
 and 3 MiB of GLB data. There are no new dynamic lights or shadow maps. The head

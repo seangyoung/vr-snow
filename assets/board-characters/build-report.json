@@ -64,7 +64,7 @@
     "board-tradesman": "d1706c902bbe9382aeae99b002fe5468aea3d3bc084aa5318bc6ea68b3783278",
     "board-guardian": "3452ac1966fe79a76d62b5f4df0928b1ddf4beae843bcd35c17ef2db59b7573d"
   },
-  "runtimeSkeleton": false,
+  "runtimeSkeleton": true,
   "triangles": 111298,
   "materialBatches": 48,
   "bakedLighting": {
@@ -76,5 +76,7 @@
       128
     ]
   },
-  "interpretive": true
+  "interpretive": true,
+  "joints": 212,
+  "glbBytes": 8641980
 }

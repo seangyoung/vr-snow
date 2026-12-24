@@ -8,8 +8,8 @@ ordinary Blender data. Install MPFB only if its modeling controls are needed.
 
 `snow-character.blend`, `build-report.json`, and `public/models/snow-character*`
 are generated outputs. The output Blender file includes the office as a lighting
-reference; only the figure is exported to GLB. No office geometry, helper meshes,
-rig, or hidden unclothed body is shipped in the GLB.
+reference. The GLB contains the clothed figure and its seated skeleton. Office
+geometry, helper meshes and hidden body geometry stay out of the export.
 
 ## Normal build
 
@@ -18,7 +18,7 @@ From the repository root:
 ```sh
 blender -b --factory-startup --python-exit-code 1 --python scripts/assets/build_snow_character.py
 npm run test:walkable
-VITE_BASE_PATH=/vr-snow/walkable/ npm run build
+VITE_BASE_PATH=/vr-snow/ npm run build
 ```
 
 The resting-pose refinement brings Snow forward in the chair, lowers his elbows,
@@ -27,9 +27,22 @@ textures; `refine_character_poses.py` records this one-time source authoring ste
 
 The exporter reads the source without saving over it. It evaluates the pose and
 clothing masks, reduces clothing/shoe geometry, retains the skin UVs, bakes a
-separate office-lighting atlas, and batches materials under the existing idle
-motion pivots. The app still uses ordinary static GLB meshes and its existing
-conversation target, desktop controls, controller rays, and reduced-motion setting.
+separate office-lighting atlas and batches materials by body region. The final
+step, `skin_snow.py`, binds those batches in the seated pose. It interpolates
+the source weights on the nearest triangles of the anatomy, clothing and shoes,
+keeping four influences per vertex. Joint axes align with the actor at rest.
+The script can also rebind an unskinned export from the same source directly.
+
+```sh
+blender -b --factory-startup --python-exit-code 1 --python scripts/assets/skin_snow.py -- path/to/unskinned.glb
+```
+
+`src/walkable/SnowRig.ts` drives the office figure. It shares the existing
+attention cues, distributes movement across the chest, neck and head, and
+solves each elbow from the shoulder and desired wrist position. Gesture cues
+use conversation and beat IDs. The desk, selection proxy and room lighting
+stay fixed. Check both arms from the side after changing the seated pose or
+moving the desk. Reduced motion restores the seated bind pose.
 
 ## Upstream assets and licensing
 

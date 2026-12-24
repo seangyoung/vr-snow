@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 const root=process.argv[2]??'public';
-for (const preview of ['inquiry', 'kokoro']) {
+for (const preview of ['inquiry', 'kokoro', 'skeletal-snow']) {
   const html=await readFile(`${root}/preview/${preview}/index.html`,'utf8');
   const script=html.match(/<script>([\s\S]*?)<\/script>/)[1];
   const oldKey=`broad-street-inquiry:v1:/vr-snow/preview/${preview}/`;

@@ -13,5 +13,8 @@
     ]
   },
   "interpretive": true,
-  "patient": "An ill father, awake and resting; no claim about eventual recovery."
+  "patient": "An ill father, awake and resting; no claim about eventual recovery.",
+  "runtimeSkeleton": true,
+  "joints": 2,
+  "glbBytes": 2427480
 }

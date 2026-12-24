@@ -85,3 +85,6 @@ bpy.ops.export_scene.gltf(filepath=str(ROOT/'public/models/household-patient.glb
 tri=sum(len(p.vertices)-2 for o in parts for p in o.data.polygons)
 (folder/'build-report.json').write_text(json.dumps({'triangles':tri,'materialBatches':len(parts),'source':str(source.relative_to(ROOT)),'sourceSHA256':hashlib.sha256(source.read_bytes()).hexdigest(),'bakedLighting':report,'interpretive':True,'patient':'An ill father, awake and resting; no claim about eventual recovery.'},indent=2)+'\n')
 print('PATIENT',tri)
+
+from skin_snow import bind_patient
+bind_patient()

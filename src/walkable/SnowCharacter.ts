@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { CharacterFocus } from "./CharacterMotion";
+import { SnowRig } from "./SnowRig";
 import { CharacterIdle } from "./CharacterIdle";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { loadBakedRoomLighting } from "./BakedRoomLighting";
@@ -9,7 +10,7 @@ export class SnowCharacter {
   readonly group = new THREE.Group();
   readonly target = new THREE.Mesh(new THREE.BoxGeometry(.6,1.35,.70),new THREE.MeshBasicMaterial({visible:false}));
   private loading?: Promise<void>;
-  private idle?: CharacterIdle;
+  private idle?: CharacterIdle | SnowRig;
   constructor() {
     this.group.name="Seated John Snow";
     this.target.position.set(-.65,.96,-2.15);
@@ -31,7 +32,16 @@ export class SnowCharacter {
         throw error;
       }
       const root=gltf.scene.getObjectByName("Snow_character");
-      if(root)this.idle=new CharacterIdle(root,.6,true);
+      if (root?.getObjectByName("pelvis")) {
+        gltf.scene.updateMatrixWorld(true);
+        gltf.scene.traverse(mesh => {
+          if (mesh instanceof THREE.SkinnedMesh) {
+            mesh.computeBoundingSphere();
+            mesh.boundingSphere!.radius += .24; // Include raised fingers and head turns.
+          }
+        });
+        this.idle = new SnowRig(root);
+      } else if (root) this.idle = new CharacterIdle(root,.6,true); // Cached static export
       this.group.add(gltf.scene);this.group.userData.characterStatus="ready";
     } catch(error) {
       this.group.userData.characterStatus="unavailable";

@@ -35,7 +35,7 @@
     "edward": "7d960b14b97f19cdd46b08409367589372bce193a529204ff235f207b3be7667",
     "john": "3506b379734fdfe9e5b8331c4c275ddcd655b3c6ec695101adc0281aabad72fa"
   },
-  "runtimeSkeleton": false,
+  "runtimeSkeleton": true,
   "triangles": 56931,
   "materialBatches": 24,
   "bakedLighting": {
@@ -47,5 +47,7 @@
       128
     ]
   },
-  "interpretive": true
+  "interpretive": true,
+  "joints": 106,
+  "glbBytes": 5513404
 }

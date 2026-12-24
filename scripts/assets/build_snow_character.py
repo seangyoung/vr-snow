@@ -89,7 +89,7 @@ for ob in parts:
     if chart:ob.data.uv_layers.remove(chart)
     ob.data.uv_layers.active_index=0;ob.data.uv_layers[0].active_render=True
 
-# Batch within each idle-motion pivot; the runtime needs no skeletal animation.
+# Batch by body region and material before transferring the seated skin.
 for ob in list(parts):
     if len(ob.data.materials)<=1:continue
     bpy.ops.object.select_all(action='DESELECT');ob.select_set(True);bpy.context.view_layer.objects.active=ob
@@ -119,3 +119,6 @@ summary={'version':5,'anatomicalBase':'MakeHuman hm08 / MPFB','authoringSource':
          'triangles':triangles,'materialBatches':sum(o.type=='MESH' for o in character),
          'bakedLighting':report,'interpretive':True,'reference':'https://epi-snow.ph.ucla.edu/Stream1_introduction_b.html'}
 (asset/'build-report.json').write_text(json.dumps(summary,indent=2)+'\n');print('SNOW CHARACTER',summary)
+
+from skin_snow import bind_snow
+bind_snow(ROOT/"public/models/snow-character.glb")

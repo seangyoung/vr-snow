@@ -112,7 +112,7 @@
     "porter": "ac9b337c621f5c418abdda1b5e4208566be2618073370cd20846b5e31626ee29",
     "messenger": "b99a452c3eb041b432ea62a21996406584520cde887a1b233ab81de598d22ba0"
   },
-  "runtimeSkeleton": false,
+  "runtimeSkeleton": true,
   "triangles": 200641,
   "materialBatches": 83,
   "bakedLighting": {
@@ -124,5 +124,7 @@
       128
     ]
   },
-  "interpretive": true
+  "interpretive": true,
+  "joints": 371,
+  "glbBytes": 18191200
 }

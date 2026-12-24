@@ -19,7 +19,7 @@
   "sources": {
     "registrar": "55994cd438a49115f3fb4789725591e3854c0fa1291868786fc1d4e64d420011"
   },
-  "runtimeSkeleton": false,
+  "runtimeSkeleton": true,
   "triangles": 27118,
   "materialBatches": 12,
   "bakedLighting": {
@@ -31,5 +31,7 @@
       128
     ]
   },
-  "interpretive": true
+  "interpretive": true,
+  "joints": 53,
+  "glbBytes": 2832568
 }

@@ -20,7 +20,7 @@
   "sources": {
     "water-householder": "4dcb46b339c4c583da55de34ee30fdd7695c9f87d9b38bf46f7c7420b8b27149"
   },
-  "runtimeSkeleton": false,
+  "runtimeSkeleton": true,
   "triangles": 27135,
   "materialBatches": 12,
   "bakedLighting": {
@@ -32,5 +32,7 @@
       128
     ]
   },
-  "interpretive": true
+  "interpretive": true,
+  "joints": 53,
+  "glbBytes": 2700232
 }
