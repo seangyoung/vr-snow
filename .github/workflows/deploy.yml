@@ -18,7 +18,7 @@ concurrency:
 
 # Publish this tested codex/skeletal-snow revision alongside production.
 env:
-  SKELETAL_PREVIEW: fa1b0a2fa73aef8286c873fad1f148ac8b34d059
+  SKELETAL_PREVIEW: c671fa60d099b4a686a3b1c2f8927038001e56d0
 
 jobs:
   build:
