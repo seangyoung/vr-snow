@@ -20,7 +20,7 @@
   "sources": {
     "survivor": "d543b62c8d28815d17b49b35c4f1127fda7215a1905fe13862ef0de93b73bbd1"
   },
-  "runtimeSkeleton": false,
+  "runtimeSkeleton": true,
   "triangles": 20829,
   "materialBatches": 10,
   "bakedLighting": {
@@ -32,5 +32,7 @@
       128
     ]
   },
-  "interpretive": true
+  "interpretive": true,
+  "joints": 53,
+  "glbBytes": 2545280
 }

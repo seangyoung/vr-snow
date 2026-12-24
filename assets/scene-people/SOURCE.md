@@ -21,19 +21,18 @@ hair with a solid low bun overlapping the scalp. No modern logo/striped clothing
 textures are shipped.
 
 The resting-pose revision lowers elbows and relaxes fingers, with standing hands
-beside the thighs, seated hands on the lap, and one hand per brewery owner reaching
-the table. Snow retains two hands at his desk. `refine_character_poses.py` records
+beside the thighs and seated hands resting on the lap. Snow retains two hands at his desk. `refine_character_poses.py` records
 this one-time authoring operation; it requires a pre-refinement source copy and
 must not run as part of normal exports. Subsequent edits belong in the saved rigs.
 
 ## Build and review
 
 ```sh
-# Any of registrar, household, workhouse, brewery, street:
+# Use a scene key from src/walkable/scene-characters.json.
 blender -b --factory-startup --python-exit-code 1 --python scripts/assets/build_scene_characters.py -- registrar
 blender -b --factory-startup --python-exit-code 1 --python scripts/assets/review_scene_characters.py -- registrar
 npm run test:walkable
-VITE_BASE_PATH=/vr-snow/walkable/ npm run build
+VITE_BASE_PATH=/vr-snow/preview/skeletal-snow/ npm run build
 ```
 
 Each export evaluates the source rig and clothing masks, preserves the face and
@@ -41,9 +40,20 @@ hand texture UVs, and bakes lighting from its scene. Skin, eyes, brows and hair
 have embedded base-color textures. Hair cards and eyes use binary alpha coverage;
 the closed bun is opaque so the hair-card mask cannot cut holes through it.
 Head, hand and garment lightmap regions are separate for each actor. Eye meshes
-reuse nearby cheek illumination to avoid dark socket artifacts in tiny UV islands. Only static meshes
-and the existing idle-motion pivots are shipped; no runtime skeleton, helper
-geometry or reference-room geometry is exported.
+reuse nearby cheek illumination to avoid dark socket artifacts in tiny UV islands.
+
+The final step calls `scripts/assets/skin_snow.py` to bind the reduced meshes
+to each character’s 53-joint skeleton. The seated or standing pose defines the
+bind frame. Joint names include the actor ID so shared sources can move
+independently. Hair, caps and Whitehead’s beard follow the head. The steward’s
+ledger remains rigid against his ribs. The day-three newspaper attaches to the
+left hand at runtime. Only the exposed head and neck are rigged on the
+resting patient. The reference rooms and authoring helpers stay in Blender.
+
+To reuse a matching set of unskinned exports without baking again, run
+`skin_snow.py -- cast <folder>` or `skin_snow.py -- patient <folder>` in
+Blender. The folder should contain the original unskinned GLBs. These commands
+verify the source hashes in the corresponding build reports before binding.
 
 Generated outputs live under `assets/<scene>-characters/` and `public/models/`.
 Build reports record a SHA-256 for each authored source so stale exports can be

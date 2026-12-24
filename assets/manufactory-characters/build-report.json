@@ -38,7 +38,7 @@
     "factory-worker": "8c38fa9efafdfed3b7a8a5433fcd8e935525cf7dbdfa177c7d85bbfa27ea8952",
     "factory-assistant": "ac9b337c621f5c418abdda1b5e4208566be2618073370cd20846b5e31626ee29"
   },
-  "runtimeSkeleton": false,
+  "runtimeSkeleton": true,
   "triangles": 51522,
   "materialBatches": 23,
   "bakedLighting": {
@@ -50,5 +50,7 @@
       128
     ]
   },
-  "interpretive": true
+  "interpretive": true,
+  "joints": 106,
+  "glbBytes": 5450380
 }

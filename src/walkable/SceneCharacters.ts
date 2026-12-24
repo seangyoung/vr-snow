@@ -2,6 +2,7 @@ import { streetPlacement } from '../simulation/streetPopulation';
 import type { InquiryDay } from '../simulation/campaign';
 import * as THREE from "three";
 import type { CharacterFocus } from "./CharacterMotion";
+import { SceneRig, groupSkins } from "./SceneRig";
 import { CharacterIdle } from "./CharacterIdle";
 import { createStreetNewspaper } from "./StreetNewspaper";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
@@ -21,9 +22,10 @@ export class SceneCharacters {
   private day: InquiryDay = 1;
   private model?: THREE.Group;
   private newspaper?: THREE.Group;
+  private patientHead?: THREE.Object3D;
   private patientCoverlet?: THREE.Object3D;
   private patientCoverletY = 0;
-  private readonly idles = new Map<string, CharacterIdle>();
+  private readonly idles = new Map<string, CharacterIdle | SceneRig>();
   private readonly footprints: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }> = [];
   constructor(readonly key: CharacterScene) {
     const definition = definitions[key];
@@ -46,6 +48,7 @@ export class SceneCharacters {
       const {asset,actors} = definitions[this.key];
       model=(await new GLTFLoader().loadAsync(`${basePath}models/${asset}.glb`)).scene;
       await loadBakedRoomLighting(model,basePath,{lightMap:`${asset}-lightmap.png`,environment:`${asset}-environment.png`,preserveVertexColors:true});
+      groupSkins(model,this.key==="street");
       this.model=model;
       if(this.key==='household') {
         // This family member rests in the bed; the seated relative remains the interview target.
@@ -53,6 +56,7 @@ export class SceneCharacters {
         try {
           const patient=(await new GLTFLoader().loadAsync(`${basePath}models/household-patient.glb`)).scene;
           await loadBakedRoomLighting(patient,basePath,{lightMap:'household-patient-lightmap.png',environment:'household-patient-environment.png'});
+          this.patientHead=patient.getObjectByName('patient_head');
           this.patientCoverlet=patient.getObjectByName('patient_breathing_coverlet');
           this.patientCoverletY=this.patientCoverlet?.position.y ?? 0;
           model.add(patient);
@@ -60,7 +64,11 @@ export class SceneCharacters {
       }
       if(this.key==='street') {
         const reader=model.getObjectByName('resident-west_root');
-        if(reader) { this.newspaper=createStreetNewspaper();reader.add(this.newspaper); }
+        if (reader) {
+          this.newspaper=createStreetNewspaper();
+          reader.add(this.newspaper);
+          reader.getObjectByName("resident-west_hand_l")?.attach(this.newspaper);
+        }
       }
       this.setDay(this.day);
       for (const [index, actor] of actors.entries()) {
@@ -70,7 +78,11 @@ export class SceneCharacters {
         if (actor.id === "john") root.rotation.y = -.67;
         if (actor.id === "edward") root.rotation.y = .89;
         if (actor.id === "board-snow") root.rotation.y = -1.48;
-        this.idles.set(actor.id, new CharacterIdle(root,index*2.17+actor.id.length*.7,actor.pose!=="standing"));
+        const phase = index*2.17+actor.id.length*.7;
+        const seated = actor.pose !== "standing";
+        this.idles.set(actor.id, root.getObjectByName(actor.id+"_pelvis")
+          ? new SceneRig(root,actor.id,phase,seated)
+          : new CharacterIdle(root,phase,seated));
       }
       this.group.add(model);this.group.userData.characterStatus="ready";
     } catch(error) {
@@ -118,6 +130,12 @@ export class SceneCharacters {
     for (const idle of this.idles.values()) {
       const partner = idle.motion.partner ? this.idles.get(idle.motion.partner) : speaker;
       idle.update(time, reducedMotion, focus, partner?.root.position, this.day);
+    }
+    if (this.patientHead) {
+      // Rest against the pillow. A small turn occasionally follows the relative.
+      const turn = THREE.MathUtils.smoothstep(Math.sin(time*.38), .32, .93);
+      this.patientHead.rotation.z = reducedMotion ? 0 : -.095*turn;
+      this.patientHead.rotation.x = reducedMotion ? 0 : .012*Math.sin(time*1.15);
     }
     if(this.patientCoverlet)this.patientCoverlet.position.y=this.patientCoverletY+(reducedMotion?0:Math.sin(time*1.15)*.0015);
   }

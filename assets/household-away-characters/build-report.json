@@ -20,7 +20,7 @@
   "sources": {
     "away-householder": "c400f6d7c0543b28001e2803b70f48b502e736e6c29c184254da2e42a2c0dafb"
   },
-  "runtimeSkeleton": false,
+  "runtimeSkeleton": true,
   "triangles": 27120,
   "materialBatches": 12,
   "bakedLighting": {
@@ -32,5 +32,7 @@
       128
     ]
   },
-  "interpretive": true
+  "interpretive": true,
+  "joints": 53,
+  "glbBytes": 2688044
 }

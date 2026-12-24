@@ -8,7 +8,7 @@ import * as THREE from "three";
 
 // Compile into the ignored dependency cache; no additional test dependency.
 const output = resolve("node_modules/.cache/walkable-tests");
-for (const name of ["walkable/InteractionFeedback", "walkable/PropTargeting", "render/PanelDepthLayers", "render/DayTransition", "walkable/StreetBoundary", "walkable/ControllerVisuals", "walkable/ObjectInspection", "walkable/InteractionIdleHint", "simulation/streetPopulation", "walkable/WorkhousePump", "simulation/campaign", "simulation/campaignConversations", "simulation/fieldwork", "simulation/waterSamples", "walkable/AdditionalHousehold", "walkable/PumpSurveyStop", "walkable/BoardRoom", "simulation/conversations", "walkable/CharacterMotion", "walkable/CharacterIdle", "walkable/InspectableProps", "walkable/PumpAction", "ui/createUi", "ui/DesktopKeyboard", "ui/OutsidePanelDismiss", "render/BroadStreetScene", "walkable/WalkableArea", "walkable/SnowOffice", "walkable/SnowRig", "walkable/SnowCharacter", "walkable/SceneCharacters", "walkable/StreetNewspaper", "audio/Soundscape", "audio/DialogueSpeech", "audio/KokoroSpeech", "audio/voicePreview", "audio/ambience", "walkable/FurnishedRoom", "walkable/BakedRoomLighting", "walkable/RegistrarRoom", "walkable/HouseholdRoom", "walkable/WorkhouseCourtyard", "walkable/ManufactoryRoom", "walkable/BreweryRoom", "walkable/DesktopMovement", "walkable/locomotion", "walkable/VrInput", "walkable/PumpCourtyard", "walkable/WorldTravelTargets", "walkable/TravelRoutes", "simulation/gameState", "simulation/content", "simulation/types"]) {
+for (const name of ["walkable/InteractionFeedback", "walkable/PropTargeting", "render/PanelDepthLayers", "render/DayTransition", "walkable/StreetBoundary", "walkable/ControllerVisuals", "walkable/ObjectInspection", "walkable/InteractionIdleHint", "simulation/streetPopulation", "walkable/WorkhousePump", "simulation/campaign", "simulation/campaignConversations", "simulation/fieldwork", "simulation/waterSamples", "walkable/AdditionalHousehold", "walkable/PumpSurveyStop", "walkable/BoardRoom", "simulation/conversations", "walkable/CharacterMotion", "walkable/CharacterIdle", "walkable/InspectableProps", "walkable/PumpAction", "ui/createUi", "ui/DesktopKeyboard", "ui/OutsidePanelDismiss", "render/BroadStreetScene", "walkable/WalkableArea", "walkable/SnowOffice", "walkable/SceneRig", "walkable/SeatedArm", "walkable/SnowRig", "walkable/SnowCharacter", "walkable/SceneCharacters", "walkable/StreetNewspaper", "audio/Soundscape", "audio/DialogueSpeech", "audio/KokoroSpeech", "audio/voicePreview", "audio/ambience", "walkable/FurnishedRoom", "walkable/BakedRoomLighting", "walkable/RegistrarRoom", "walkable/HouseholdRoom", "walkable/WorkhouseCourtyard", "walkable/ManufactoryRoom", "walkable/BreweryRoom", "walkable/DesktopMovement", "walkable/locomotion", "walkable/VrInput", "walkable/PumpCourtyard", "walkable/WorldTravelTargets", "walkable/TravelRoutes", "simulation/gameState", "simulation/content", "simulation/types"]) {
   const source = await readFile(`src/${name}.ts`, "utf8");
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText
     .replace(/from (["'])(\.\.?\/[^"'.]+)\1/g, 'from "$2.js"');
@@ -1110,9 +1110,12 @@ test('Snow hover accepts either connected controller and hides behind the VR pan
   scene.vrPanelVisible=false;aim.position.y=.7;scene.updateCharacterHoverLabels();assert.equal(label.visible,false,'desk occludes controller aim');
 });
 
-test('Seated survivor idle is continuous across mesh pivots and reduced motion restores the authored pose',async()=>{
+test('Cached static figures still animate and respect reduced motion',async()=>{
   const {CharacterIdle}=await load('walkable/CharacterIdle');
-  const root=await exportedActor('household-characters'),actor=root.getObjectByName('survivor_root');
+  const actor=new THREE.Group();actor.name='survivor_root';
+  const head=new THREE.Group();head.name='survivor_head';head.position.y=1.14;actor.add(head);
+  for(const group of [head,actor])group.add(new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshStandardMaterial()));
+  actor.updateMatrixWorld(true);
   const original=actor.children.map(o=>o.matrix.clone());
   const idle=new CharacterIdle(actor,.6,true);
   const shaders=[];
@@ -1123,7 +1126,7 @@ test('Seated survivor idle is continuous across mesh pivots and reduced motion r
     assert.ok(local.applyMatrix4(shader.uniforms.actorFromMesh.value).distanceTo(new THREE.Vector3(.02,1.08,.1))<1e-7);
     assert.match(shader.vertexShader,/idlePosition/);
   }});
-  assert.ok(shaders.length>5);
+  assert.equal(shaders.length,2);
   idle.update(250,false);assert.ok(shaders.every(s=>s.uniforms.shift.value.length()>0 && !s.uniforms.headTurn.value.equals(new THREE.Matrix3())));
   idle.update(251,true);assert.ok(shaders.every(s=>s.uniforms.shift.value.length()===0 && s.uniforms.headTurn.value.equals(new THREE.Matrix3()) && s.uniforms.shoulderTurn.value.equals(new THREE.Matrix3())));
   actor.children.forEach((o,i)=>assert.deepEqual(o.matrix.elements,original[i].elements,'selection and pose pivots remain fixed'));
@@ -1409,6 +1412,7 @@ test('XR system-menu visibility stays muted when document visibility returns',as
 });
 
 const {SceneCharacters,characterDefinitions}=await load('walkable/SceneCharacters');
+const {groupSkins}=await load('walkable/SceneRig');
 const witnessRooms={registrar:RegistrarRoom,household:HouseholdRoom,workhouse:WorkhouseCourtyard,brewery:BreweryRoom};
 for(const [key,Room] of Object.entries(witnessRooms))test(`${key} figures select existing interviews, respect furniture, and block walking`,()=>{
   const room=new Room();room.group.visible=true;room.characters.group.userData.characterStatus='ready';
@@ -1462,7 +1466,7 @@ for(const [key,definition] of Object.entries(characterDefinitions))test(`${key} 
   assert.ok(triangles<definition.actors.length*30000);assert.ok(gltf.meshes.length<=definition.actors.length*12);
   assert.ok(gltf.nodes.filter(node=>node.mesh!==undefined).every(node=>definition.actors.some(actor=>node.name.startsWith(actor.id+'_'))),'room reference geometry is excluded');
   const loader=new GLTFLoader();loader.register(()=>({name:'offline-texture-placeholder',loadTexture:async()=>new THREE.Texture()}));
-  const {scene}=await loader.parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength),'');scene.updateMatrixWorld(true);
+  const {scene}=await loader.parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength),'');groupSkins(scene);
   for(const actor of definition.actors){
     const root=scene.getObjectByName(actor.id+'_root'),coat=scene.getObjectByName(actor.id+'_upper_Coat');
     const clothes=[];root.traverse(o=>{if(o.isMesh&&/_(Coat|Waistcoat|Shirt)$/.test(o.name))clothes.push(o);});
@@ -1482,7 +1486,7 @@ for(const [key,definition] of Object.entries(characterDefinitions))test(`${key} 
   const bytes=await readFile(`public/models/${definition.asset}.glb`);
   const loader=new GLTFLoader();loader.register(()=>({name:'offline-texture-placeholder',loadTexture:async()=>new THREE.Texture()}));
   const {scene}=await loader.parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength),'');
-  scene.updateMatrixWorld(true);
+  groupSkins(scene);
   for(const actor of definition.actors) {
     const root=scene.getObjectByName(actor.id+'_root'),lower=scene.getObjectByName(actor.id+'_root_Coat');
     assert.ok(lower,'hips and legs or skirt remain a real lower-body mesh');
@@ -1534,7 +1538,12 @@ for(const [key,definition] of Object.entries(characterDefinitions))test(`${key} 
       assert.ok(hair.min.y>1.50&&hair.getSize(new THREE.Vector3()).y<.25,'short hair stays on the scalp');
       const beard=scene.getObjectByName('whitehead_head_Clerical_beard');
       assert.ok(beard?.isMesh,'beard and fine strands export with the animated head');
-      assert.equal(beard.parent.name,'whitehead_head');
+      assert.ok(beard.isSkinnedMesh);
+      const {skinIndex,skinWeight}=beard.geometry.attributes;
+      for(let i=0;i<skinIndex.count;i++){
+        assert.equal(beard.skeleton.bones[skinIndex.getX(i)].name,'whitehead_head');
+        assert.equal(skinWeight.getX(i),1);
+      }
       assert.ok(beard.material.alphaTest>0 && !beard.material.transparent,'hair uses cutout coverage without blended sorting');
       assert.ok(beard.material.normalMap,'fine strand relief survives the runtime export');
       const illumination=beard.geometry.getAttribute('uv1'),samples=new Set();
@@ -1744,7 +1753,13 @@ test('MakeHuman scene figures embed masked textures and match their editable sou
   for(const definition of Object.values(characterDefinitions)) {
     const bytes=await readFile(`public/models/${definition.asset}.glb`);
     const gltf=JSON.parse(bytes.toString('utf8',20,20+bytes.readUInt32LE(12)));
-    assert.equal(gltf.skins?.length??0,0,'authoring rigs are not shipped');
+    assert.equal(gltf.skins.length,definition.actors.length);
+    assert.ok(gltf.skins.every(s=>s.joints.length===53));
+    assert.equal(new Set(gltf.skins.flatMap(s=>s.joints)).size,53*definition.actors.length);
+    for(const n of gltf.nodes.filter(node=>node.mesh!==undefined)){
+      const id=definition.actors.find(a=>n.name.startsWith(a.id+'_')).id;
+      assert.equal(gltf.nodes[gltf.skins[n.skin].skeleton].name,id+'_Root');
+    }
     for(const image of gltf.images) {
       assert.notEqual(image.bufferView,undefined,'textures are embedded');
       assert.equal(image.uri,undefined,'no authoring machine or external texture paths');
@@ -1775,6 +1790,94 @@ test('MakeHuman scene figures embed masked textures and match their editable sou
     }
   }
   assert.equal(householdHair.size,3,'household figures preserve three distinct embedded hair palettes');
+});
+
+async function loadRiggedCast(t,key) {
+  const {GLTFLoader}=await import('three/addons/loaders/GLTFLoader.js');
+  t.mock.method(GLTFLoader.prototype,'loadAsync',async url=>({scene:await exportedActor(url.split('/').pop().slice(0,-4))}));
+  t.mock.method(THREE.TextureLoader.prototype,'loadAsync',async()=>new THREE.Texture());
+  const cast=new SceneCharacters(key);
+  await cast.loadVisuals('/');
+  assert.ok(cast.ready);
+  cast.group.visible=true;
+  cast.group.updateMatrixWorld(true);
+  return cast;
+}
+
+for(const [key,definition] of Object.entries(characterDefinitions))test(`${key} skeletons move independently, keep support and restore the authored pose`,async t=>{
+  const cast=await loadRiggedCast(t,key);
+  const targets=cast.targets.map(o=>o.position.clone());
+  const bone=name=>cast.group.getObjectByName(name);
+  const world=name=>bone(name).getWorldPosition(new THREE.Vector3());
+  const joints=cast.group.getObjectsByProperty('isBone',true);
+  const initial=joints.map(b=>b.matrixWorld.clone());
+  for(const {id,pose} of definition.actors){
+    const root=bone(id+'_root');
+    const foot=world(id+'_foot_l');
+    const rest=['r','l'].map(side=>world(id+'_hand_'+side));
+    const actor=id==='board-snow'?'john-snow':id==='edward'||id==='john'?'brewery-owner':id==='factory-assistant'?'factory-worker':id;
+    const focus={viewer:root.localToWorld(new THREE.Vector3(.3,1.6,2)),actor,beat:actor+'/opening',speaking:false};
+    const hands=bone(id+'_upper_Skin'),p=new THREE.Vector3();
+    assert.ok(hands.isSkinnedMesh && hands.skeleton.bones.includes(bone(id+'_head')));
+    for(let i=0;i<=38;i++){
+      cast.update(i/30,false,focus);
+      cast.group.updateMatrixWorld(true);
+      if((key==='registrar'||key==='board') && i%3===0){
+        for(let j=0;j<hands.geometry.attributes.position.count;j++){
+          hands.getVertexPosition(j,p).applyMatrix4(hands.matrixWorld);
+          if(key==='registrar')assert.ok(p.z<.275 || p.y>1.05,'hand clears counter');
+          else assert.ok(Math.abs(p.x)>1.2 || p.z< -3.8 || p.z>2.2 || p.y>.84,'hand clears table');
+        }
+      }
+    }
+    assert.ok(foot.distanceTo(world(id+'_foot_l'))<1e-6);
+    const shifts=['r','l'].map((side,i)=>rest[i].distanceTo(world(id+'_hand_'+side)));
+    if(id!=='john' && id!=='factory-assistant')assert.ok(Math.max(...shifts)>.055,id+' gives a visible gesture with sound off');
+    if(pose==='lap')assert.ok(Math.min(...shifts)<1e-5,id+' resting hand stays supported');
+    if(id==='steward'){
+      const chest=bone('steward_spine_03');
+      const sleeve=bone('steward_hand_l');
+      assert.ok(sleeve.getWorldQuaternion(new THREE.Quaternion()).angleTo(chest.getWorldQuaternion(new THREE.Quaternion()))<1e-5);
+    }
+    assert.ok(Math.abs(bone(id+'_head').rotation.y)+Math.abs(bone(id+'_head').rotation.x)>.01,id+' turns');
+    cast.update(2,true,focus);
+    cast.group.updateMatrixWorld(true);
+    joints.forEach((b,i)=>assert.deepEqual(b.matrixWorld.elements,initial[i].elements,b.name+' reset'));
+  }
+  assert.deepEqual(cast.targets.map(o=>o.position),targets);
+});
+
+test('day changes move street skins and keep the folded newspaper attached to the left hand',async t=>{
+  const street=await loadRiggedCast(t,'street');
+  const paper=street.group.getObjectByName('September 7 Daily News');
+  assert.equal(paper.parent.name,'resident-west_hand_l');
+  const attachment=paper.position.clone();
+  for(const day of [3,2,1,3]){
+    street.setDay(day);
+    for(let frame=0;frame<40;frame++)street.update(frame/30,false,{viewer:new THREE.Vector3(0,1.6,2),actor:'resident-west',beat:'resident-west-day-3/rumor',speaking:true});
+    street.group.updateMatrixWorld(true);
+    assert.equal(paper.visible,day===3);
+    assert.deepEqual(paper.position,attachment);
+    for(const target of street.targets){
+      const face=street.group.getObjectByName(target.name+'_head_Skin');
+      const p=face.getVertexPosition(0,new THREE.Vector3()).applyMatrix4(face.matrixWorld);
+      assert.ok(Math.hypot(p.x-target.position.x,p.z-target.position.z)<.42,target.name+' still aligned to target');
+    }
+  }
+});
+
+test('paired speakers trade gestures, then yield to the interview',async t=>{
+  const cast=await loadRiggedCast(t,'brewery');
+  const bend=name=>Math.abs(cast.group.getObjectByName(name).rotation.x);
+  const sample=(start,actor)=>{
+    for(let i=0;i<=36;i++)cast.update(start+i/30,false,{viewer:new THREE.Vector3(0,1.6,6),actor,beat:actor&&'brewery-supply/opening',speaking:true});
+  };
+  sample(8/.87);
+  assert.ok(bend('edward_lowerarm_l')>.6 && bend('john_lowerarm_r')<.01);
+  sample(14/.87);
+  assert.ok(bend('john_lowerarm_r')>.5 && bend('edward_lowerarm_l')<.01);
+  sample(18,'brewery-owner');
+  assert.ok(bend('edward_lowerarm_l')>.8 && bend('john_lowerarm_r')<.01);
 });
 
 const {ambienceProfiles,clipGroups}=await load('audio/ambience');
@@ -3606,9 +3709,11 @@ test('resting household member stays inside the bed, has baked surfaces and resp
  assert.ok(triangles(patient)<22000);
  patient.traverse(o=>{if(o.isMesh)assert.ok(o.geometry.attributes.uv1,'all patient surfaces support the baked lightmap');});
  const cover=patient.getObjectByName('patient_breathing_coverlet');assert.ok(cover);
- const people=new SceneCharacters('household');people.patientCoverlet=cover;people.patientCoverletY=cover.position.y;
+ const head=patient.getObjectByName('patient_head');assert.ok(head.isBone);
+ const people=new SceneCharacters('household');people.patientCoverlet=cover;people.patientCoverletY=cover.position.y;people.patientHead=head;
  people.update(1,false);assert.ok(Math.abs(cover.position.y-people.patientCoverletY)<=.0015);
- people.update(1,true);assert.equal(cover.position.y,people.patientCoverletY);
+ people.update(4,false);assert.ok(head.rotation.z<-.08);
+ people.update(5,true);assert.equal(cover.position.y,people.patientCoverletY);assert.equal(head.rotation.z,0);
  assert.equal(people.targets.length,1,'the relative remains the sole conversation target');
  assert.ok(!propSpecs['household-room.glb'].some(p=>p.name==='Pillow'),'occupied pillow cannot be taken from under the patient');
 });
